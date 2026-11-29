@@ -51,6 +51,26 @@ const playBeep = (isSuccess = true) => {
   }
 }
 
+// Authorized attendance location: Malimono Municipal Hall, Barangay San Isidro, Malimono, Surigao del Norte
+const ATTENDANCE_SITE = {
+  name: 'Malimono Municipal Hall',
+  latitude: 9.6184,
+  longitude: 125.4018,
+  radiusMeters: 100,
+}
+
+// Haversine distance in meters between two lat/lon points
+const distanceMeters = (lat1, lon1, lat2, lon2) => {
+  const R = 6371000
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
 // Reverse geocode coordinates to human-readable address with graceful fallback
 const reverseGeocode = async (lat, lon) => {
   try {
@@ -394,6 +414,21 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
     if (!location) {
       playBeep(false)
       setError('Location permission is required before recording attendance. Please enable location.')
+      return
+    }
+
+    const distanceM = distanceMeters(
+      location.latitude,
+      location.longitude,
+      ATTENDANCE_SITE.latitude,
+      ATTENDANCE_SITE.longitude
+    )
+    if (distanceM > ATTENDANCE_SITE.radiusMeters) {
+      playBeep(false)
+      setError(
+        `You are ${Math.round(distanceM)}m away from ${ATTENDANCE_SITE.name}. ` +
+        `Attendance can only be recorded within ${ATTENDANCE_SITE.radiusMeters}m of the municipal hall.`
+      )
       return
     }
 
