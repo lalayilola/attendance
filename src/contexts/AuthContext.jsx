@@ -50,14 +50,25 @@ export function AuthProvider({ children }) {
       }
       console.log('Profile fetched:', data)
       setProfile(data)
+      try {
+        localStorage.setItem(`malimono_profile_cache_${userId}`, JSON.stringify(data))
+      } catch {
+        // Ignore storage errors
+      }
     } catch (error) {
       console.error('Error fetching profile:', error)
+      try {
+        const cached = localStorage.getItem(`malimono_profile_cache_${userId}`)
+        if (cached) setProfile(JSON.parse(cached))
+      } catch {
+        // Ignore parse errors
+      }
     } finally {
       setLoading(false)
     }
   }
 
-  const signUp = async (email, password, fullName, department = '', position = '') => {
+  const signUp = async (email, password, fullName, department = '', position = '', gender = '') => {
     // First, sign up the user with email confirmation disabled
     const { data, error } = await supabase.auth.signUp({
       email,
@@ -67,6 +78,7 @@ export function AuthProvider({ children }) {
           full_name: fullName,
           department: department,
           position: position,
+          gender: gender,
         },
         emailRedirectTo: undefined,
       },
@@ -88,14 +100,15 @@ export function AuthProvider({ children }) {
         qr_token: qrToken,
         department: department || '',
         position: position || '',
+        gender: gender || '',
       }
 
       let { error: profileError } = await supabase
         .from('profiles')
         .insert(profilePayload)
 
-      // Fallback in case department/position columns haven't been added to PostgreSQL yet
-      if (profileError && (profileError.message?.includes('department') || profileError.message?.includes('position') || profileError.code === 'PGRST204')) {
+      // Fallback in case department/position/gender columns haven't been added to PostgreSQL yet
+      if (profileError && (profileError.message?.includes('department') || profileError.message?.includes('position') || profileError.message?.includes('gender') || profileError.code === 'PGRST204')) {
         const fallbackPayload = {
           id: data.user.id,
           full_name: fullName,

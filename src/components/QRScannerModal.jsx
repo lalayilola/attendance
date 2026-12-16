@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Html5Qrcode } from 'html5-qrcode'
 import jsQR from 'jsqr'
 import { supabase } from '../lib/supabase'
+import { submitAttendanceWithOfflineFallback } from '../utils/offlineSync'
 import { 
   X, 
   Camera, 
@@ -73,6 +74,9 @@ const distanceMeters = (lat1, lon1, lat2, lon2) => {
 
 // Reverse geocode coordinates to human-readable address with graceful fallback
 const reverseGeocode = async (lat, lon) => {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`
+  }
   try {
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), 4000)
@@ -440,17 +444,13 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
 
     try {
       const locDisplay = locationName || `Lat: ${location.latitude.toFixed(5)}, Lon: ${location.longitude.toFixed(5)}`
-      const rpcParams = {
-        p_qr_token: token,
-        p_action: mode,
-        p_latitude: location.latitude,
-        p_longitude: location.longitude,
-        p_location_name: locDisplay,
-      }
-
-      const { data, error: rpcError } = await supabase.rpc('record_attendance', rpcParams)
-
-      if (rpcError) throw rpcError
+      const { data } = await submitAttendanceWithOfflineFallback({
+        token,
+        mode,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        locationName: locDisplay
+      })
 
       if (data && data.success) {
         playBeep(true)
@@ -465,7 +465,12 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
         }
       } else {
         playBeep(false)
-        setError(data?.error || 'Attendance verification failed.')
+        const msg = data?.error || 'Attendance verification failed.'
+        setError(
+          msg.includes('Invalid QR')
+            ? `${msg} — scanned "${token.slice(0, 24)}${token.length > 24 ? '…' : ''}" (${token.length} chars)`
+            : msg
+        )
       }
     } catch (err) {
       playBeep(false)
@@ -700,9 +705,15 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
                 </div>
                 <div className="flex justify-between items-center py-1">
                   <span className="text-gray-500">Status:</span>
-                  <span className="font-bold text-emerald-600 flex items-center gap-1">
-                    <CheckCircle size={14} /> Verified & Saved
-                  </span>
+                  {result.is_offline_queued ? (
+                    <span className="font-bold text-amber-600 flex items-center gap-1">
+                      <Clock size={14} /> Saved Offline (Auto-syncs on Wi-Fi)
+                    </span>
+                  ) : (
+                    <span className="font-bold text-emerald-600 flex items-center gap-1">
+                      <CheckCircle size={14} /> Verified & Saved
+                    </span>
+                  )}
                 </div>
               </div>
 

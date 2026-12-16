@@ -10,10 +10,18 @@ import {
   CheckCircle, 
   Users, 
   Hourglass,
-  Shield 
+  Shield,
+  WifiOff,
+  RefreshCw,
+  CloudUpload,
+  Monitor,
+  Smartphone
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import { classifyRecordSession, normalizeSchedule } from '../utils/scheduleUtils'
+import { getOfflineQueue, refreshStaffCache, syncOfflineQueue } from '../utils/offlineSync'
+import { AIAssistant } from './AIAssistant'
 
 export function Layout({ children }) {
   const { profile, signOut } = useAuth()
@@ -23,18 +31,95 @@ export function Layout({ children }) {
     morningIn: false, 
     morningOut: false,
     afternoonIn: false,
-    afternoonOut: false 
+    afternoonOut: false,
+    nightIn: false,
+    nightOut: false
   })
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true)
+  const [queuedCount, setQueuedCount] = useState(() => getOfflineQueue().length)
+  const [syncing, setSyncing] = useState(false)
+  const [syncNotice, setSyncNotice] = useState('')
+  const [navViewMode, setNavViewMode] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'mobile' : 'website'
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    localStorage.removeItem('malimono_nav_mode')
+    const mq = window.matchMedia('(max-width: 767px)')
+    const onChange = (e) => setNavViewMode(e.matches ? 'mobile' : 'website')
+    setNavViewMode(mq.matches ? 'mobile' : 'website')
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  const toggleNavViewMode = () => {
+    setNavViewMode((prev) => (prev === 'website' ? 'mobile' : 'website'))
+  }
 
   useEffect(() => {
     if (profile && profile.role !== 'admin') {
       fetchTodayStatus()
     }
+    if (profile && (typeof navigator === 'undefined' || navigator.onLine)) {
+      refreshStaffCache()
+      syncOfflineQueue()
+    }
   }, [profile])
+
+  useEffect(() => {
+    const handleOnline = async () => {
+      setIsOnline(true)
+      refreshStaffCache()
+      setSyncing(true)
+      await syncOfflineQueue()
+      setSyncing(false)
+    }
+    const handleOffline = () => setIsOnline(false)
+    const handleQueueUpdate = (e) => {
+      setQueuedCount(e?.detail?.count ?? getOfflineQueue().length)
+    }
+    const handleSynced = (e) => {
+      const n = e?.detail?.syncedCount || 0
+      setQueuedCount(e?.detail?.remaining ?? getOfflineQueue().length)
+      if (n > 0) {
+        setSyncNotice(`Synced ${n} offline scan${n > 1 ? 's' : ''} to database!`)
+        if (profile && profile.role !== 'admin') fetchTodayStatus()
+        setTimeout(() => setSyncNotice(''), 5000)
+      }
+    }
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    window.addEventListener('offline-queue-updated', handleQueueUpdate)
+    window.addEventListener('attendance-synced', handleSynced)
+
+    const retryTimer = setInterval(() => {
+      if (navigator.onLine && getOfflineQueue().length > 0) {
+        syncOfflineQueue()
+      }
+    }, 15000)
+
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('offline-queue-updated', handleQueueUpdate)
+      window.removeEventListener('attendance-synced', handleSynced)
+      clearInterval(retryTimer)
+    }
+  }, [profile])
+
+  const handleManualSync = async () => {
+    if (!navigator.onLine || syncing) return
+    setSyncing(true)
+    await syncOfflineQueue()
+    setSyncing(false)
+  }
 
   const fetchTodayStatus = async () => {
     try {
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+      const sched = normalizeSchedule(profile?.work_schedule)
       const { data } = await supabase
         .from('attendance_records')
         .select('*')
@@ -43,17 +128,15 @@ export function Layout({ children }) {
         .order('time_in', { ascending: true })
 
       if (data && data.length > 0) {
-        let mIn = false, mOut = false, aIn = false, aOut = false
+        let mIn = false, mOut = false, aIn = false, aOut = false, nIn = false, nOut = false
         data.forEach(r => {
-          const hour = parseInt(new Date(r.time_in).toLocaleTimeString('en-US', {
-            hour: '2-digit',
-            hour12: false,
-            timeZone: 'Asia/Manila'
-          }), 10)
-
-          if (hour < 12) {
+          const session = classifyRecordSession(r, sched)
+          if (session === 'MORNING') {
             mIn = true
             if (r.time_out) mOut = true
+          } else if (session === 'NIGHT') {
+            nIn = true
+            if (r.time_out) nOut = true
           } else {
             aIn = true
             if (r.time_out) aOut = true
@@ -64,7 +147,9 @@ export function Layout({ children }) {
           morningIn: mIn,
           morningOut: mOut,
           afternoonIn: aIn,
-          afternoonOut: aOut
+          afternoonOut: aOut,
+          nightIn: nIn,
+          nightOut: nOut
         })
       }
     } catch (error) {
@@ -95,7 +180,7 @@ export function Layout({ children }) {
     <div className="min-h-screen bg-gray-50 flex flex-col">
       {/* Top Header Bar across all devices */}
       <header className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+        <div className={`${navViewMode === 'website' ? 'w-full px-3 sm:px-4 py-2.5' : 'max-w-6xl mx-auto px-4 sm:px-6 py-3'} flex items-center justify-between gap-4`}>
           {/* Logo / Municipality Branding */}
           <Link to="/dashboard" className="flex items-center gap-3 group">
             <img
@@ -122,6 +207,7 @@ export function Layout({ children }) {
               </span>
             ) : (
               <div className="hidden sm:flex items-center gap-1.5 text-xs">
+                {normalizeSchedule(profile?.work_schedule).morning.enabled && (
                 <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold ${
                   todayStatus.morningIn && todayStatus.morningOut
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -131,6 +217,8 @@ export function Layout({ children }) {
                 }`}>
                   AM: {todayStatus.morningIn ? (todayStatus.morningOut ? 'Done' : 'Timed In') : 'Pending'}
                 </span>
+                )}
+                {normalizeSchedule(profile?.work_schedule).afternoon.enabled && (
                 <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold ${
                   todayStatus.afternoonIn && todayStatus.afternoonOut
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -140,8 +228,39 @@ export function Layout({ children }) {
                 }`}>
                   PM: {todayStatus.afternoonIn ? (todayStatus.afternoonOut ? 'Done' : 'Timed In') : 'Pending'}
                 </span>
+                )}
+                {normalizeSchedule(profile?.work_schedule).night.enabled && (
+                <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold ${
+                  todayStatus.nightIn && todayStatus.nightOut
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : todayStatus.nightIn
+                      ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                      : 'bg-gray-100 border-gray-200 text-gray-500'
+                }`}>
+                  Night: {todayStatus.nightIn ? (todayStatus.nightOut ? 'Done' : 'Timed In') : 'Pending'}
+                </span>
+                )}
               </div>
             )}
+
+            {/* Website / Mobile Navigation Mode Toggle */}
+            <button
+              onClick={toggleNavViewMode}
+              className="px-2.5 py-1.5 rounded-md border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors shadow-sm"
+              title={navViewMode === 'website' ? 'Switch to Mobile Mode (bottom navigation)' : 'Switch to Website Mode (sidebar navigation)'}
+            >
+              {navViewMode === 'website' ? (
+                <>
+                  <Monitor size={14} className="text-primary-600" />
+                  <span className="hidden sm:inline">Website</span>
+                </>
+              ) : (
+                <>
+                  <Smartphone size={14} className="text-primary-600" />
+                  <span className="hidden sm:inline">Mobile</span>
+                </>
+              )}
+            </button>
 
             {/* Profile Avatar & Name */}
             <Link 
@@ -179,67 +298,149 @@ export function Layout({ children }) {
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-6xl w-full mx-auto p-3.5 sm:p-6 lg:p-8 pb-28 sm:pb-28">
-        {profile?.status === 'pending' && location.pathname !== '/profile' ? (
-          <div className="flex flex-col items-center justify-center py-20 px-4 text-center bg-white rounded-lg border border-gray-200 shadow-sm">
-            <div className="w-16 h-16 bg-amber-100 rounded-lg flex items-center justify-center mb-5">
-              <Hourglass className="w-8 h-8 text-amber-600" />
+      {/* Offline Mode / Auto-Sync Status Banner */}
+      {(!isOnline || queuedCount > 0 || syncNotice) && (
+        <div className={`border-b px-4 py-2 text-xs font-semibold ${
+          syncNotice && isOnline && queuedCount === 0
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : !isOnline
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-blue-50 border-blue-200 text-blue-900'
+        }`}>
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {!isOnline ? (
+                <WifiOff className="w-4 h-4 text-amber-600 flex-shrink-0" />
+              ) : syncing ? (
+                <RefreshCw className="w-4 h-4 text-blue-600 animate-spin flex-shrink-0" />
+              ) : (
+                <CloudUpload className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+              )}
+              <span>
+                {syncNotice && isOnline && queuedCount === 0
+                  ? syncNotice
+                  : !isOnline
+                    ? `Offline Mode — scans will be saved locally${queuedCount > 0 ? ` (${queuedCount} queued)` : ''} and synced automatically when Wi-Fi returns.`
+                    : `${queuedCount} offline scan${queuedCount > 1 ? 's' : ''} ready to sync to database.`}
+              </span>
             </div>
-            <h2 className="text-xl font-bold text-gray-900 mb-2">Account Pending Approval</h2>
-            <p className="text-gray-600 text-sm max-w-md">
-              Your account has been registered and is awaiting approval from an administrator.
-              You'll be able to access attendance features once approved.
-            </p>
-            <p className="text-xs text-gray-500 mt-4">
-              You can still view and update your <Link to="/profile" className="text-primary-600 font-bold hover:underline">profile</Link>.
-            </p>
-          </div>
-        ) : (
-          children
-        )}
-      </main>
-
-      {/* Persistent Bottom Navigation Bar (Across all devices) */}
-      <nav 
-        aria-label="Bottom Navigation" 
-        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
-      >
-        <div className="max-w-2xl mx-auto px-2 sm:px-6">
-          <div className="flex items-center justify-around py-1.5 sm:py-2">
-            {navItems.map((item) => {
-              const Icon = item.icon
-              const isActive = location.pathname === item.path
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className={`
-                    flex-1 flex flex-col items-center justify-center py-1 sm:py-1.5 px-2 rounded-md transition-all duration-150 relative group
-                    ${isActive 
-                      ? 'text-primary-600 font-bold bg-primary-50/70' 
-                      : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/70 font-medium'
-                    }
-                  `}
-                >
-                  {/* Active Indicator Top Line */}
-                  {isActive && (
-                    <span className="absolute -top-1.5 sm:-top-2 w-8 h-1 bg-primary-600 rounded-sm"></span>
-                  )}
-
-                  <Icon 
-                    size={20} 
-                    className={`transition-transform duration-150 ${isActive ? 'scale-110 text-primary-600' : 'group-hover:scale-105'}`} 
-                  />
-                  <span className="text-[11px] sm:text-xs tracking-tight mt-0.5">
-                    {item.label}
-                  </span>
-                </Link>
-              )
-            })}
+            {isOnline && queuedCount > 0 && (
+              <button
+                onClick={handleManualSync}
+                disabled={syncing}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
+                {syncing ? 'Syncing...' : 'Sync Now'}
+              </button>
+            )}
           </div>
         </div>
-      </nav>
+      )}
+
+      {/* Body Wrapper: Sidebar in Website Mode, Full-Width in Mobile Mode */}
+      <div className="flex-1 flex w-full">
+        {navViewMode === 'website' && (
+          <aside
+            aria-label="Sidebar Navigation"
+            className="w-16 sm:w-56 shrink-0 bg-white border-r border-gray-200 flex flex-col justify-between py-4 px-2 sm:px-3"
+          >
+            <div className="space-y-1.5 sticky top-20">
+              <p className="hidden sm:block px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                Navigation
+              </p>
+              {navItems.map((item) => {
+                const Icon = item.icon
+                const isActive = location.pathname === item.path
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    title={item.label}
+                    className={`flex items-center justify-center sm:justify-start gap-3 px-2 sm:px-3 py-2.5 rounded-lg text-sm transition-all duration-150 ${
+                      isActive
+                        ? 'bg-primary-50 text-primary-700 font-bold border border-primary-200 shadow-sm'
+                        : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium border border-transparent'
+                    }`}
+                  >
+                    <Icon size={18} className={isActive ? 'text-primary-600 shrink-0' : 'shrink-0'} />
+                    <span className="hidden sm:inline truncate">{item.label}</span>
+                  </Link>
+                )
+              })}
+            </div>
+          </aside>
+        )}
+
+        {/* Main Content Area */}
+        <main className={`flex-1 min-w-0 max-w-6xl w-full mx-auto p-3.5 sm:p-6 lg:p-8 ${navViewMode === 'mobile' ? 'pb-28 sm:pb-28' : 'pb-10'}`}>
+          {profile?.status === 'pending' && location.pathname !== '/profile' ? (
+            <div className="flex flex-col items-center justify-center py-20 px-4 text-center bg-white rounded-lg border border-gray-200 shadow-sm">
+              <div className="w-16 h-16 bg-amber-100 rounded-lg flex items-center justify-center mb-5">
+                <Hourglass className="w-8 h-8 text-amber-600" />
+              </div>
+              <h2 className="text-xl font-bold text-gray-900 mb-2">Account Pending Approval</h2>
+              <p className="text-gray-600 text-sm max-w-md">
+                Your account has been registered and is awaiting approval from an administrator.
+                You'll be able to access attendance features once approved.
+              </p>
+              <p className="text-xs text-gray-500 mt-4">
+                You can still view and update your <Link to="/profile" className="text-primary-600 font-bold hover:underline">profile</Link>.
+              </p>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
+      </div>
+
+      {/* Persistent Bottom Navigation Bar (Mobile Mode) */}
+      {navViewMode === 'mobile' && (
+        <nav 
+          aria-label="Bottom Navigation" 
+          className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
+        >
+          <div className="max-w-2xl mx-auto px-2 sm:px-6">
+            <div className="flex items-center justify-around py-1.5 sm:py-2">
+              {navItems.map((item) => {
+                const Icon = item.icon
+                const isActive = location.pathname === item.path
+                return (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    className={`
+                      flex-1 flex flex-col items-center justify-center py-1 sm:py-1.5 px-2 rounded-md transition-all duration-150 relative group
+                      ${isActive 
+                        ? 'text-primary-600 font-bold bg-primary-50/70' 
+                        : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/70 font-medium'
+                      }
+                    `}
+                  >
+                    {/* Active Indicator Top Line */}
+                    {isActive && (
+                      <span className="absolute -top-1.5 sm:-top-2 w-8 h-1 bg-primary-600 rounded-sm"></span>
+                    )}
+
+                    <Icon 
+                      size={20} 
+                      className={`transition-transform duration-150 ${isActive ? 'scale-110 text-primary-600' : 'group-hover:scale-105'}`} 
+                    />
+                    <span className="text-[11px] sm:text-xs tracking-tight mt-0.5">
+                      {item.label}
+                    </span>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        </nav>
+      )}
+
+      {/* Floating AI Attendance Assistant (Lower Right) */}
+      {profile && profile.status !== 'pending' && (
+        <AIAssistant bottomOffsetClass={navViewMode === 'mobile' ? 'bottom-20' : 'bottom-5'} />
+      )}
     </div>
   )
 }

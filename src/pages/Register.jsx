@@ -5,6 +5,7 @@ import { UserPlus, Eye, EyeOff, AlertCircle, CheckCircle, Building2, Briefcase }
 
 export function Register() {
   const [fullName, setFullName] = useState('')
+  const [gender, setGender] = useState('')
   const [department, setDepartment] = useState('')
   const [position, setPosition] = useState('')
   const [email, setEmail] = useState('')
@@ -18,10 +19,18 @@ export function Register() {
   const { signUp } = useAuth()
   const navigate = useNavigate()
 
+  const capitalizeWords = (value) =>
+    value.replace(/(^|\s)([a-z])/g, (_, space, char) => `${space}${char.toUpperCase()}`)
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
     setSuccess(false)
+
+    if (!gender) {
+      setError('Please select Male or Female')
+      return
+    }
 
     if (password !== confirmPassword) {
       setError('Passwords do not match')
@@ -36,7 +45,7 @@ export function Register() {
     setLoading(true)
 
     try {
-      const { error } = await signUp(email, password, fullName, department.trim(), position.trim())
+      const { error } = await signUp(email, password, fullName.trim(), department.trim(), position.trim(), gender)
       if (error) throw error
       setSuccess(true)
       setTimeout(() => {
@@ -92,12 +101,35 @@ export function Register() {
               <input
                 id="fullName"
                 type="text"
+                autoCapitalize="words"
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => setFullName(capitalizeWords(e.target.value))}
                 required
                 className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors text-sm"
                 placeholder="e.g. Clifford Epis"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                Sex / Gender
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                {['Male', 'Female'].map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setGender(option)}
+                    className={`py-2.5 px-3 rounded-md border text-sm font-semibold transition-all ${
+                      gender === option
+                        ? 'bg-primary-50 border-primary-600 text-primary-700 ring-2 ring-primary-500/20'
+                        : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
@@ -108,8 +140,9 @@ export function Register() {
                 <input
                   id="department"
                   type="text"
+                  autoCapitalize="words"
                   value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  onChange={(e) => setDepartment(capitalizeWords(e.target.value))}
                   required
                   className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors text-sm"
                   placeholder="e.g. Treasury Office, RHU..."
@@ -123,8 +156,9 @@ export function Register() {
                 <input
                   id="position"
                   type="text"
+                  autoCapitalize="words"
                   value={position}
-                  onChange={(e) => setPosition(e.target.value)}
+                  onChange={(e) => setPosition(capitalizeWords(e.target.value))}
                   required
                   className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors text-sm"
                   placeholder="e.g. Administrative Officer..."

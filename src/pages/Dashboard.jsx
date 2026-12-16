@@ -5,6 +5,14 @@ import { LiveClock } from '../components/LiveClock'
 import { AttendanceCalendar } from '../components/AttendanceCalendar'
 import { QRScannerModal } from '../components/QRScannerModal'
 import { supabase } from '../lib/supabase'
+import { cacheAttendanceList, getCachedAttendanceList } from '../utils/offlineSync'
+import {
+  classifyRecordSession,
+  normalizeSchedule,
+  getScheduleBadgeText,
+  buildOfficialHoursLabel,
+  isRecordLate
+} from '../utils/scheduleUtils'
 import { 
   Clock, 
   CheckCircle, 
@@ -15,6 +23,7 @@ import {
   QrCode, 
   Sun, 
   Sunset,
+  Moon,
   Users,
   History,
   Shield,
@@ -61,6 +70,16 @@ export function Dashboard() {
     }
   }, [profile, isAdmin])
 
+  useEffect(() => {
+    if (!profile) return
+    const handleSynced = () => {
+      if (isAdmin) fetchAdminDashboard()
+      else fetchUserAttendance()
+    }
+    window.addEventListener('attendance-synced', handleSynced)
+    return () => window.removeEventListener('attendance-synced', handleSynced)
+  }, [profile, isAdmin])
+
   const handleOpenScanner = (mode) => {
     setScannerMode(mode)
     setScannerOpen(true)
@@ -80,9 +99,15 @@ export function Dashboard() {
 
       if (error) throw error
       setAttendanceRecords(data || [])
+      cacheAttendanceList(`user_${profile.id}`, data || [])
       calculateUserStats(data || [])
     } catch (error) {
       console.error('Error fetching attendance:', error)
+      const cached = getCachedAttendanceList(`user_${profile?.id}`)
+      if (cached) {
+        setAttendanceRecords(cached)
+        calculateUserStats(cached)
+      }
     } finally {
       setLoading(false)
     }
@@ -117,8 +142,7 @@ export function Dashboard() {
             totalHours += (outTime - inTime) / (1000 * 60 * 60)
           }
           
-          const hour = new Date(record.time_in).getHours()
-          if (hour >= 9) {
+          if (isRecordLate(record, profile?.work_schedule)) {
             lateDays++
           }
         })
@@ -141,41 +165,31 @@ export function Dashboard() {
     })
   }
 
-  // Today's Morning and Afternoon status for current user (Philippine Time)
+  // Today's shift status for current user (Philippine Time + employee schedule)
   const todaySessions = useMemo(() => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+    const sched = normalizeSchedule(profile?.work_schedule)
     const todayRecords = attendanceRecords.filter(r => {
       if (!r.time_in) return false
       return new Date(r.time_in).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) === today
     })
 
-    const amRec = todayRecords.find(r => {
-      const hour = parseInt(new Date(r.time_in).toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        hour12: false,
-        timeZone: 'Asia/Manila'
-      }), 10)
-      return hour < 12
-    })
-
-    const pmRec = todayRecords.find(r => {
-      const hour = parseInt(new Date(r.time_in).toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        hour12: false,
-        timeZone: 'Asia/Manila'
-      }), 10)
-      return hour >= 12
-    })
+    const amRec = todayRecords.find(r => classifyRecordSession(r, sched) === 'MORNING')
+    const pmRec = todayRecords.find(r => classifyRecordSession(r, sched) === 'AFTERNOON')
+    const ntRec = todayRecords.find(r => classifyRecordSession(r, sched) === 'NIGHT')
 
     const fmt = (d) => d ? new Date(d).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Manila' }) : null
 
     return {
+      sched,
       amIn: fmt(amRec?.time_in),
       amOut: fmt(amRec?.time_out),
       pmIn: fmt(pmRec?.time_in),
       pmOut: fmt(pmRec?.time_out),
+      ntIn: fmt(ntRec?.time_in),
+      ntOut: fmt(ntRec?.time_out),
     }
-  }, [attendanceRecords])
+  }, [attendanceRecords, profile])
 
   // ==========================================
   // ADMIN LOGIC
@@ -235,19 +249,19 @@ export function Dashboard() {
             user_id: rec.user_id,
             user: uProfile || { full_name: 'Unknown Staff', email: '' },
             morningRecord: null,
-            afternoonRecord: null
+            afternoonRecord: null,
+            nightRecord: null
           }
         }
 
-        const hour = parseInt(new Date(rec.time_in).toLocaleTimeString('en-US', {
-          hour: '2-digit',
-          hour12: false,
-          timeZone: 'Asia/Manila'
-        }), 10)
-
-        if (hour < 12) {
+        const session = classifyRecordSession(rec, uProfile?.work_schedule)
+        if (session === 'MORNING') {
           if (!userDayMap[rec.user_id].morningRecord) {
             userDayMap[rec.user_id].morningRecord = rec
+          }
+        } else if (session === 'NIGHT') {
+          if (!userDayMap[rec.user_id].nightRecord) {
+            userDayMap[rec.user_id].nightRecord = rec
           }
         } else {
           if (!userDayMap[rec.user_id].afternoonRecord) {
@@ -331,20 +345,20 @@ export function Dashboard() {
   // ==========================================
   if (isAdmin) {
     return (
-      <div className="space-y-6 sm:space-y-8 animate-fade-in">
+      <div className="space-y-4 sm:space-y-5 animate-fade-in">
         {/* Admin Welcome Header */}
-        <div className="bg-gradient-to-r from-primary-700 via-primary-800 to-primary-900 rounded-lg sm:rounded-xl p-5 sm:p-8 text-white shadow-md">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 mb-1 sm:mb-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[11px] font-bold bg-white/20 text-white uppercase tracking-wider">
-                  <Shield size={12} /> Administrator Portal
+        <div className="bg-gradient-to-r from-primary-700 via-primary-800 to-primary-900 rounded-lg px-4 py-3 sm:px-5 sm:py-3.5 text-white shadow-sm">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 mb-0.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white/20 text-white uppercase tracking-wider">
+                  <Shield size={11} /> Administrator Portal
                 </span>
               </div>
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight">
+              <h1 className="text-lg sm:text-xl lg:text-2xl font-bold tracking-tight leading-snug">
                 Welcome, {profile?.full_name?.split(' ')[0] || 'Admin'}!
               </h1>
-              <p className="text-primary-100 text-xs sm:text-sm mt-1">
+              <p className="text-primary-100 text-xs mt-0.5">
                 Municipality Staff Attendance & Live Monitoring Overview
               </p>
             </div>
@@ -384,37 +398,37 @@ export function Dashboard() {
         </div>
 
         {/* Admin Overview Stats */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-          <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-4 sm:p-6 text-white shadow-md">
-            <div className="flex items-center justify-between mb-2 sm:mb-3">
-              <Users className="w-6 h-6 sm:w-7 sm:h-7 opacity-85" />
-              <span className="text-2xl sm:text-3xl font-bold">{adminStats.totalStaff}</span>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+          <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+            <div className="flex items-center justify-between mb-1">
+              <Users className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+              <span className="text-lg sm:text-xl font-bold">{adminStats.totalStaff}</span>
             </div>
-            <p className="text-blue-100 text-xs sm:text-sm font-medium">Approved Staff</p>
+            <p className="text-blue-100 text-[11px] sm:text-xs font-medium">Approved Staff</p>
           </div>
 
-          <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-4 sm:p-6 text-white shadow-md">
-            <div className="flex items-center justify-between mb-2 sm:mb-3">
-              <UserCheck className="w-6 h-6 sm:w-7 sm:h-7 opacity-85" />
-              <span className="text-2xl sm:text-3xl font-bold">{adminStats.presentToday}</span>
+          <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+            <div className="flex items-center justify-between mb-1">
+              <UserCheck className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+              <span className="text-lg sm:text-xl font-bold">{adminStats.presentToday}</span>
             </div>
-            <p className="text-emerald-100 text-xs sm:text-sm font-medium">Present Today</p>
+            <p className="text-emerald-100 text-[11px] sm:text-xs font-medium">Present Today</p>
           </div>
 
-          <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-4 sm:p-6 text-white shadow-md">
-            <div className="flex items-center justify-between mb-2 sm:mb-3">
-              <Clock className="w-6 h-6 sm:w-7 sm:h-7 opacity-85" />
-              <span className="text-2xl sm:text-3xl font-bold">{adminStats.currentlyIn}</span>
+          <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+            <div className="flex items-center justify-between mb-1">
+              <Clock className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+              <span className="text-lg sm:text-xl font-bold">{adminStats.currentlyIn}</span>
             </div>
-            <p className="text-amber-100 text-xs sm:text-sm font-medium">Currently On Duty</p>
+            <p className="text-amber-100 text-[11px] sm:text-xs font-medium">Currently On Duty</p>
           </div>
 
-          <div className="bg-gradient-to-br from-rose-500 to-rose-600 rounded-lg p-4 sm:p-6 text-white shadow-md">
-            <div className="flex items-center justify-between mb-2 sm:mb-3">
-              <Hourglass className="w-6 h-6 sm:w-7 sm:h-7 opacity-85" />
-              <span className="text-2xl sm:text-3xl font-bold">{adminStats.pendingApprovals}</span>
+          <div className="bg-gradient-to-br from-rose-500 to-rose-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+            <div className="flex items-center justify-between mb-1">
+              <Hourglass className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+              <span className="text-lg sm:text-xl font-bold">{adminStats.pendingApprovals}</span>
             </div>
-            <p className="text-rose-100 text-xs sm:text-sm font-medium">Pending Approvals</p>
+            <p className="text-rose-100 text-[11px] sm:text-xs font-medium">Pending Approvals</p>
           </div>
         </div>
 
@@ -483,6 +497,20 @@ export function Dashboard() {
                         <Sunset size={12} /> Afternoon Out
                       </span>
                     </th>
+                    {filteredTodayStaff.some(i => i.nightRecord || i.user?.work_schedule?.night?.enabled) && (
+                      <>
+                        <th className="py-3 px-3 text-center font-bold">
+                          <span className="inline-flex items-center gap-1 text-indigo-700">
+                            <Moon size={12} /> Night In
+                          </span>
+                        </th>
+                        <th className="py-3 px-3 text-center font-bold">
+                          <span className="inline-flex items-center gap-1 text-indigo-700">
+                            <Moon size={12} /> Night Out
+                          </span>
+                        </th>
+                      </>
+                    )}
                     <th className="py-3 px-4 text-center font-bold">Status</th>
                   </tr>
                 </thead>
@@ -495,7 +523,8 @@ export function Dashboard() {
 
                     const isCurrentlyIn = 
                       (item.morningRecord?.time_in && !item.morningRecord?.time_out) ||
-                      (item.afternoonRecord?.time_in && !item.afternoonRecord?.time_out)
+                      (item.afternoonRecord?.time_in && !item.afternoonRecord?.time_out) ||
+                      (item.nightRecord?.time_in && !item.nightRecord?.time_out)
 
                     return (
                       <tr key={item.user_id} className="hover:bg-gray-50/80 transition-colors">
@@ -535,6 +564,16 @@ export function Dashboard() {
                         <td className="py-3 px-3 text-center font-medium text-gray-700">
                           {renderClockWithLocation(item.afternoonRecord?.time_out, item.afternoonRecord, false)}
                         </td>
+                        {filteredTodayStaff.some(i => i.nightRecord || i.user?.work_schedule?.night?.enabled) && (
+                          <>
+                            <td className="py-3 px-3 text-center font-medium text-gray-700">
+                              {renderClockWithLocation(item.nightRecord?.time_in, item.nightRecord, true)}
+                            </td>
+                            <td className="py-3 px-3 text-center font-medium text-gray-700">
+                              {renderClockWithLocation(item.nightRecord?.time_out, item.nightRecord, false)}
+                            </td>
+                          </>
+                        )}
                         <td className="py-3 px-4 text-center">
                           {isCurrentlyIn ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200">
@@ -562,15 +601,17 @@ export function Dashboard() {
   // RENDER: STAFF / USER VIEW
   // ==========================================
   return (
-    <div className="space-y-6 sm:space-y-8 animate-fade-in">
+    <div className="space-y-4 sm:space-y-5 animate-fade-in">
       {/* Welcome Section */}
-      <div className="bg-gradient-to-r from-primary-600 to-primary-800 rounded-lg sm:rounded-xl p-5 sm:p-8 text-white shadow-md">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold mb-1 sm:mb-2 tracking-tight">
+      <div className="bg-gradient-to-r from-primary-600 to-primary-800 rounded-lg px-4 py-3 sm:px-5 sm:py-3.5 text-white shadow-sm">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl lg:text-2xl font-bold tracking-tight leading-snug">
               Welcome back, {profile?.full_name?.split(' ')[0] || 'User'}!
             </h1>
-            <p className="text-primary-100 text-sm sm:text-base">Here's your attendance overview</p>
+            <p className="text-primary-100 text-xs mt-0.5">
+              Attendance overview • Schedule: <strong className="text-white">{getScheduleBadgeText(profile?.work_schedule)}</strong> ({buildOfficialHoursLabel(profile?.work_schedule)})
+            </p>
           </div>
           <LiveClock />
         </div>
@@ -605,98 +646,138 @@ export function Dashboard() {
           </button>
         </div>
 
-        {/* Today's Morning & Afternoon Session Status */}
+        {/* Today's Assigned Shift Session Status */}
         <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-          <div className={`p-2.5 rounded-md border ${
-            todaySessions.amIn ? 'bg-emerald-50/70 border-emerald-200' : 'bg-gray-50 border-gray-200'
-          }`}>
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
-                <Sun size={11} className="text-amber-500" /> Morning In
-              </span>
-              {todaySessions.amIn && <CheckCircle size={12} className="text-emerald-600" />}
-            </div>
-            <span className={`font-bold text-sm ${todaySessions.amIn ? 'text-emerald-900' : 'text-gray-400'}`}>
-              {todaySessions.amIn || '--:--'}
-            </span>
-          </div>
+          {todaySessions.sched.morning.enabled && (
+            <>
+              <div className={`p-2.5 rounded-md border ${
+                todaySessions.amIn ? 'bg-emerald-50/70 border-emerald-200' : 'bg-gray-50 border-gray-200'
+              }`}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+                    <Sun size={11} className="text-amber-500" /> Morning In
+                  </span>
+                  {todaySessions.amIn && <CheckCircle size={12} className="text-emerald-600" />}
+                </div>
+                <span className={`font-bold text-sm ${todaySessions.amIn ? 'text-emerald-900' : 'text-gray-400'}`}>
+                  {todaySessions.amIn || '--:--'}
+                </span>
+              </div>
 
-          <div className={`p-2.5 rounded-md border ${
-            todaySessions.amOut ? 'bg-emerald-50/70 border-emerald-200' : 'bg-gray-50 border-gray-200'
-          }`}>
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
-                <Sun size={11} className="text-amber-500" /> Morning Out
-              </span>
-              {todaySessions.amOut && <CheckCircle size={12} className="text-emerald-600" />}
-            </div>
-            <span className={`font-bold text-sm ${todaySessions.amOut ? 'text-emerald-900' : 'text-gray-400'}`}>
-              {todaySessions.amOut || '--:--'}
-            </span>
-          </div>
+              <div className={`p-2.5 rounded-md border ${
+                todaySessions.amOut ? 'bg-emerald-50/70 border-emerald-200' : 'bg-gray-50 border-gray-200'
+              }`}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+                    <Sun size={11} className="text-amber-500" /> Morning Out
+                  </span>
+                  {todaySessions.amOut && <CheckCircle size={12} className="text-emerald-600" />}
+                </div>
+                <span className={`font-bold text-sm ${todaySessions.amOut ? 'text-emerald-900' : 'text-gray-400'}`}>
+                  {todaySessions.amOut || '--:--'}
+                </span>
+              </div>
+            </>
+          )}
 
-          <div className={`p-2.5 rounded-md border ${
-            todaySessions.pmIn ? 'bg-blue-50/70 border-blue-200' : 'bg-gray-50 border-gray-200'
-          }`}>
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
-                <Sunset size={11} className="text-orange-500" /> Afternoon In
-              </span>
-              {todaySessions.pmIn && <CheckCircle size={12} className="text-blue-600" />}
-            </div>
-            <span className={`font-bold text-sm ${todaySessions.pmIn ? 'text-blue-900' : 'text-gray-400'}`}>
-              {todaySessions.pmIn || '--:--'}
-            </span>
-          </div>
+          {todaySessions.sched.afternoon.enabled && (
+            <>
+              <div className={`p-2.5 rounded-md border ${
+                todaySessions.pmIn ? 'bg-blue-50/70 border-blue-200' : 'bg-gray-50 border-gray-200'
+              }`}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+                    <Sunset size={11} className="text-orange-500" /> Afternoon In
+                  </span>
+                  {todaySessions.pmIn && <CheckCircle size={12} className="text-blue-600" />}
+                </div>
+                <span className={`font-bold text-sm ${todaySessions.pmIn ? 'text-blue-900' : 'text-gray-400'}`}>
+                  {todaySessions.pmIn || '--:--'}
+                </span>
+              </div>
 
-          <div className={`p-2.5 rounded-md border ${
-            todaySessions.pmOut ? 'bg-blue-50/70 border-blue-200' : 'bg-gray-50 border-gray-200'
-          }`}>
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
-                <Sunset size={11} className="text-orange-500" /> Afternoon Out
-              </span>
-              {todaySessions.pmOut && <CheckCircle size={12} className="text-blue-600" />}
-            </div>
-            <span className={`font-bold text-sm ${todaySessions.pmOut ? 'text-blue-900' : 'text-gray-400'}`}>
-              {todaySessions.pmOut || '--:--'}
-            </span>
-          </div>
+              <div className={`p-2.5 rounded-md border ${
+                todaySessions.pmOut ? 'bg-blue-50/70 border-blue-200' : 'bg-gray-50 border-gray-200'
+              }`}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+                    <Sunset size={11} className="text-orange-500" /> Afternoon Out
+                  </span>
+                  {todaySessions.pmOut && <CheckCircle size={12} className="text-blue-600" />}
+                </div>
+                <span className={`font-bold text-sm ${todaySessions.pmOut ? 'text-blue-900' : 'text-gray-400'}`}>
+                  {todaySessions.pmOut || '--:--'}
+                </span>
+              </div>
+            </>
+          )}
+
+          {todaySessions.sched.night.enabled && (
+            <>
+              <div className={`p-2.5 rounded-md border ${
+                todaySessions.ntIn ? 'bg-indigo-50/70 border-indigo-200' : 'bg-gray-50 border-gray-200'
+              }`}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+                    <Moon size={11} className="text-indigo-500" /> Night In
+                  </span>
+                  {todaySessions.ntIn && <CheckCircle size={12} className="text-indigo-600" />}
+                </div>
+                <span className={`font-bold text-sm ${todaySessions.ntIn ? 'text-indigo-900' : 'text-gray-400'}`}>
+                  {todaySessions.ntIn || '--:--'}
+                </span>
+              </div>
+
+              <div className={`p-2.5 rounded-md border ${
+                todaySessions.ntOut ? 'bg-indigo-50/70 border-indigo-200' : 'bg-gray-50 border-gray-200'
+              }`}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider flex items-center gap-1">
+                    <Moon size={11} className="text-indigo-500" /> Night Out
+                  </span>
+                  {todaySessions.ntOut && <CheckCircle size={12} className="text-indigo-600" />}
+                </div>
+                <span className={`font-bold text-sm ${todaySessions.ntOut ? 'text-indigo-900' : 'text-gray-400'}`}>
+                  {todaySessions.ntOut || '--:--'}
+                </span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
       {/* Statistics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-5 sm:p-6 text-white shadow-md hover:shadow-lg transition-shadow">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <Clock className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{stats.totalHours}h</span>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between mb-1">
+            <Clock className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{stats.totalHours}h</span>
           </div>
-          <p className="text-blue-100 text-xs sm:text-sm font-medium">Total Hours This Month</p>
+          <p className="text-blue-100 text-[11px] sm:text-xs font-medium">Total Hours This Month</p>
         </div>
 
-        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-5 sm:p-6 text-white shadow-md hover:shadow-lg transition-shadow">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <CheckCircle className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{stats.presentDays}</span>
+        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between mb-1">
+            <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{stats.presentDays}</span>
           </div>
-          <p className="text-emerald-100 text-xs sm:text-sm font-medium">Days Present</p>
+          <p className="text-emerald-100 text-[11px] sm:text-xs font-medium">Days Present</p>
         </div>
 
-        <div className="bg-gradient-to-br from-rose-500 to-rose-600 rounded-lg p-5 sm:p-6 text-white shadow-md hover:shadow-lg transition-shadow">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <AlertTriangle className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{stats.absentDays}</span>
+        <div className="bg-gradient-to-br from-rose-500 to-rose-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between mb-1">
+            <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{stats.absentDays}</span>
           </div>
-          <p className="text-rose-100 text-xs sm:text-sm font-medium">Days Absent</p>
+          <p className="text-rose-100 text-[11px] sm:text-xs font-medium">Days Absent</p>
         </div>
 
-        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-5 sm:p-6 text-white shadow-md hover:shadow-lg transition-shadow">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <TrendingUp className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{stats.lateDays}</span>
+        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between mb-1">
+            <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{stats.lateDays}</span>
           </div>
-          <p className="text-amber-100 text-xs sm:text-sm font-medium">Late Arrivals</p>
+          <p className="text-amber-100 text-[11px] sm:text-xs font-medium">Late Arrivals</p>
         </div>
       </div>
 
@@ -708,7 +789,7 @@ export function Dashboard() {
             <div className="animate-spin rounded-full h-10 w-10 border-2 border-primary-600 border-t-transparent"></div>
           </div>
         ) : (
-          <AttendanceCalendar attendanceRecords={attendanceRecords} />
+          <AttendanceCalendar attendanceRecords={attendanceRecords} workSchedule={profile?.work_schedule} />
         )}
       </div>
 

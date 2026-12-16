@@ -3,10 +3,19 @@ import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { generateDTRPDF } from '../utils/generateDTRPDF'
 import {
+  SCHEDULE_PRESETS,
+  normalizeSchedule,
+  getScheduleBadgeText,
+  buildOfficialHoursLabel,
+  classifyRecordSession,
+  getScheduleSlots,
+  computeDayAttendanceStatus
+} from '../utils/scheduleUtils'
+import {
   Users, Search, User, Mail, Calendar, Clock, Download,
   CheckCircle, AlertCircle, TrendingUp, FileText, Building2,
   Phone, ArrowLeft, Clock as ClockIcon, UserCheck, Hourglass,
-  Sun, Sunset, Trash2, Edit3, FileSpreadsheet, X, CheckSquare, Square,
+  Sun, Sunset, Moon, Trash2, Edit3, FileSpreadsheet, X, CheckSquare, Square,
   MapPin
 } from 'lucide-react'
 
@@ -18,10 +27,11 @@ export function Admin() {
   const [selectedEmployee, setSelectedEmployee] = useState(null)
   const [selectedIds, setSelectedIds] = useState([])
 
-  // Quick edit Department / Position modal
+  // Quick edit Department / Position / Work Schedule modal
   const [editingEmp, setEditingEmp] = useState(null)
   const [editDept, setEditDept] = useState('')
   const [editPos, setEditPos] = useState('')
+  const [editSchedule, setEditSchedule] = useState(() => normalizeSchedule(null))
   const [savingEdit, setSavingEdit] = useState(false)
 
   const [employeeRecords, setEmployeeRecords] = useState([])
@@ -175,6 +185,41 @@ export function Admin() {
     setEditingEmp(emp)
     setEditDept(emp.department || '')
     setEditPos(emp.position || '')
+    const sched = normalizeSchedule(emp.work_schedule)
+    if (!sched.regular_days_label) {
+      sched.regular_days_label = buildOfficialHoursLabel(sched)
+    }
+    setEditSchedule(sched)
+  }
+
+  const applySchedulePreset = (presetKey) => {
+    const preset = SCHEDULE_PRESETS[presetKey]
+    if (!preset) return
+    setEditSchedule({
+      ...preset.schedule,
+      morning: { ...preset.schedule.morning },
+      afternoon: { ...preset.schedule.afternoon },
+      night: { ...preset.schedule.night },
+      saturdays_label: editSchedule.saturdays_label || ''
+    })
+  }
+
+  const updateShiftField = (shiftKey, field, value) => {
+    setEditSchedule(prev => {
+      const next = {
+        ...prev,
+        preset: 'custom',
+        [shiftKey]: {
+          ...prev[shiftKey],
+          [field]: value
+        }
+      }
+      if (!next.morning.enabled && !next.afternoon.enabled && !next.night.enabled) {
+        return prev // Keep at least one shift enabled
+      }
+      next.regular_days_label = buildOfficialHoursLabel({ ...next, regular_days_label: '' })
+      return next
+    })
   }
 
   const handleSaveEmpEdit = async (e) => {
@@ -182,24 +227,35 @@ export function Admin() {
     if (!editingEmp) return
     setSavingEdit(true)
     try {
+      const updatedSchedule = {
+        ...editSchedule,
+        regular_days_label: editSchedule.regular_days_label?.trim() || buildOfficialHoursLabel(editSchedule),
+        saturdays_label: editSchedule.saturdays_label?.trim() || ''
+      }
       const { error } = await supabase
         .from('profiles')
         .update({
           department: editDept.trim(),
-          position: editPos.trim()
+          position: editPos.trim(),
+          work_schedule: updatedSchedule
         })
         .eq('id', editingEmp.id)
 
       if (error) throw error
 
-      setEmployees(prev => prev.map(p => p.id === editingEmp.id ? { ...p, department: editDept.trim(), position: editPos.trim() } : p))
+      const patch = {
+        department: editDept.trim(),
+        position: editPos.trim(),
+        work_schedule: updatedSchedule
+      }
+      setEmployees(prev => prev.map(p => p.id === editingEmp.id ? { ...p, ...patch } : p))
       if (selectedEmployee?.id === editingEmp.id) {
-        setSelectedEmployee(prev => ({ ...prev, department: editDept.trim(), position: editPos.trim() }))
+        setSelectedEmployee(prev => ({ ...prev, ...patch }))
       }
       setEditingEmp(null)
     } catch (error) {
-      console.error('Error saving department/position:', error)
-      alert('Failed to update: ' + (error.message || 'Please make sure columns exist in database.'))
+      console.error('Error saving staff details/schedule:', error)
+      alert('Failed to update: ' + (error.message || 'Please make sure you ran update_schedule_and_offline.sql in Supabase SQL Editor.'))
     } finally {
       setSavingEdit(false)
     }
@@ -250,17 +306,20 @@ export function Admin() {
       const hours = inTime && outTime ? ((outTime - inTime) / (1000 * 60 * 60)).toFixed(2) : '0.00'
       const inLoc = r.time_in_location || (r.time_in_latitude ? `${r.time_in_latitude}, ${r.time_in_longitude}` : '')
       const outLoc = r.time_out_location || (r.time_out_latitude ? `${r.time_out_latitude}, ${r.time_out_longitude}` : '')
+      const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+      const recDateKey = inTime ? inTime.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) : ''
+      const csvStatus = outTime ? 'Completed' : (recDateKey === todayKey ? 'In Progress' : 'Time In Only')
       return [
         `"${selectedEmployee.full_name.replace(/"/g, '""')}"`,
         `"${(selectedEmployee.department || 'N/A').replace(/"/g, '""')}"`,
         `"${(selectedEmployee.position || 'N/A').replace(/"/g, '""')}"`,
-        `"${inTime ? inTime.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) : ''}"`,
+        `"${recDateKey}"`,
         `"${inTime ? inTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila' }) : ''}"`,
         `"${inLoc.replace(/"/g, '""')}"`,
         `"${outTime ? outTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila' }) : ''}"`,
         `"${outLoc.replace(/"/g, '""')}"`,
         hours,
-        `"${outTime ? 'Completed' : 'In Progress'}"`
+        `"${csvStatus}"`
       ]
     })
     const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n')
@@ -419,6 +478,18 @@ export function Admin() {
         </span>
       )
     }
+    const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+    const recDateKey = record.time_in
+      ? new Date(record.time_in).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+      : ''
+    if (recDateKey && recDateKey < todayKey) {
+      return (
+        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium text-amber-700 bg-amber-50">
+          <AlertCircle className="w-3 h-3" />
+          Time In Only
+        </span>
+      )
+    }
     return (
       <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium text-blue-700 bg-blue-50">
         <ClockIcon className="w-3 h-3" />
@@ -427,9 +498,10 @@ export function Admin() {
     )
   }
 
-  // Group employee records into Morning and Afternoon sessions per day
+  // Group employee records into shift sessions per day using the employee's assigned schedule
   const groupedEmployeeDays = useMemo(() => {
     const groups = {}
+    const sched = normalizeSchedule(selectedEmployee?.work_schedule)
 
     filteredRecords.forEach((record) => {
       if (!record.time_in) return
@@ -442,21 +514,21 @@ export function Admin() {
           dateObj,
           morningRecord: null,
           afternoonRecord: null,
+          nightRecord: null,
           records: []
         }
       }
 
       groups[dateKey].records.push(record)
 
-      const hour = parseInt(dateObj.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        hour12: false,
-        timeZone: 'Asia/Manila'
-      }), 10)
-
-      if (hour < 12) {
+      const session = classifyRecordSession(record, sched)
+      if (session === 'MORNING') {
         if (!groups[dateKey].morningRecord || new Date(record.time_in) < new Date(groups[dateKey].morningRecord.time_in)) {
           groups[dateKey].morningRecord = record
+        }
+      } else if (session === 'NIGHT') {
+        if (!groups[dateKey].nightRecord || new Date(record.time_in) < new Date(groups[dateKey].nightRecord.time_in)) {
+          groups[dateKey].nightRecord = record
         }
       } else {
         if (!groups[dateKey].afternoonRecord || new Date(record.time_in) < new Date(groups[dateKey].afternoonRecord.time_in)) {
@@ -468,41 +540,26 @@ export function Admin() {
     return Object.values(groups).map((day) => {
       let morningHours = 0
       let afternoonHours = 0
+      let nightHours = 0
 
       if (day.morningRecord?.time_in && day.morningRecord?.time_out) {
         morningHours = (new Date(day.morningRecord.time_out) - new Date(day.morningRecord.time_in)) / (1000 * 60 * 60)
       }
-
       if (day.afternoonRecord?.time_in && day.afternoonRecord?.time_out) {
         afternoonHours = (new Date(day.afternoonRecord.time_out) - new Date(day.afternoonRecord.time_in)) / (1000 * 60 * 60)
       }
-
-      const totalHours = morningHours + afternoonHours
-      const hasOpenSession =
-        (day.morningRecord && !day.morningRecord.time_out) ||
-        (day.afternoonRecord && !day.afternoonRecord.time_out)
-
-      let status = 'in-progress'
-      let statusLabel = 'In Progress'
-
-      if (hasOpenSession) {
-        status = 'in-progress'
-        statusLabel = 'In Progress'
-      } else if (day.morningRecord?.time_out && day.afternoonRecord?.time_out) {
-        status = 'completed'
-        statusLabel = 'Full Day'
-      } else if (day.morningRecord?.time_out && !day.afternoonRecord) {
-        status = 'completed'
-        statusLabel = 'Morning Only'
-      } else if (!day.morningRecord && day.afternoonRecord?.time_out) {
-        status = 'completed'
-        statusLabel = 'Afternoon Only'
+      if (day.nightRecord?.time_in && day.nightRecord?.time_out) {
+        nightHours = (new Date(day.nightRecord.time_out) - new Date(day.nightRecord.time_in)) / (1000 * 60 * 60)
       }
+
+      const totalHours = morningHours + afternoonHours + nightHours
+      const { status, statusLabel } = computeDayAttendanceStatus(day, sched)
 
       return {
         ...day,
         morningHours,
         afternoonHours,
+        nightHours,
         totalHours: totalHours > 0 ? totalHours : 0,
         status,
         statusLabel,
@@ -515,7 +572,7 @@ export function Admin() {
         })
       }
     })
-  }, [filteredRecords])
+  }, [filteredRecords, selectedEmployee])
 
   const recordStats = {
     totalRecords: groupedEmployeeDays.length,
@@ -563,11 +620,14 @@ export function Admin() {
                       <Building2 className="w-4 h-4" /> {selectedEmployee.department}
                     </span>
                   )}
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 text-white font-semibold text-xs">
+                    <Clock className="w-3.5 h-3.5" /> {getScheduleBadgeText(selectedEmployee.work_schedule)} ({buildOfficialHoursLabel(selectedEmployee.work_schedule)})
+                  </span>
                   <button
                     onClick={(e) => openEditModal(selectedEmployee, e)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 text-white font-semibold text-xs transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-white/20 hover:bg-white/30 text-white font-semibold text-xs transition-colors cursor-pointer"
                   >
-                    <Edit3 size={12} /> Edit Role
+                    <Edit3 size={12} /> Edit Role & Schedule
                   </button>
                   {selectedEmployee.phone && (
                     <span className="flex items-center gap-1">
@@ -700,6 +760,20 @@ export function Admin() {
             </div>
           ) : (
             <>
+              {(() => {
+                const slots = getScheduleSlots(selectedEmployee?.work_schedule)
+                const getRec = (day, key) => {
+                  if (key === 'MORNING') return day.morningRecord
+                  if (key === 'AFTERNOON') return day.afternoonRecord
+                  if (key === 'NIGHT') return day.nightRecord
+                  return null
+                }
+                const slotIcon = (key) => {
+                  if (key === 'MORNING') return <Sun className="w-3 h-3 text-amber-300" />
+                  if (key === 'NIGHT') return <Moon className="w-3 h-3 text-indigo-200" />
+                  return <Sunset className="w-3 h-3 text-orange-300" />
+                }
+                return (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>
@@ -711,14 +785,16 @@ export function Admin() {
                       </th>
                       <th className="py-2.5 px-3 font-bold text-center border-l border-white/20" colSpan={2}>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/20 uppercase tracking-wider text-[10px]">
-                          <Sun className="w-3 h-3 text-amber-300" /> Morning (AM)
+                          {slotIcon(slots.slot1.key)} {slots.slot1.shortLabel}
                         </span>
                       </th>
+                      {slots.slot2.key && (
                       <th className="py-2.5 px-3 font-bold text-center border-l border-white/20" colSpan={2}>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/20 uppercase tracking-wider text-[10px]">
-                          <Sunset className="w-3 h-3 text-orange-300" /> Afternoon (PM)
+                          {slotIcon(slots.slot2.key)} {slots.slot2.shortLabel}
                         </span>
                       </th>
+                      )}
                       <th className="py-3.5 px-4 font-bold text-center border-l border-white/20" rowSpan={2}>
                         Hours
                       </th>
@@ -729,29 +805,40 @@ export function Admin() {
                     <tr className="bg-primary-800 text-white/90 text-[11px] font-semibold border-t border-primary-600/40">
                       <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time In</th>
                       <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
-                      <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time In</th>
-                      <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
+                      {slots.slot2.key && (
+                        <>
+                          <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time In</th>
+                          <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 text-sm">
-                    {paginatedDays.map((day) => (
+                    {paginatedDays.map((day) => {
+                      const r1 = getRec(day, slots.slot1.key)
+                      const r2 = slots.slot2.key ? getRec(day, slots.slot2.key) : null
+                      return (
                       <tr
                         key={day.dateKey}
                         className="hover:bg-gray-50 transition-colors"
                       >
                         <td className="py-3.5 px-4 text-gray-900 font-semibold whitespace-nowrap">{day.formattedDate}</td>
                         <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-amber-50/20">
-                          {renderTimeWithLocation(day.morningRecord?.time_in, day.morningRecord, true)}
+                          {renderTimeWithLocation(r1?.time_in, r1, true)}
                         </td>
                         <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-amber-50/20">
-                          {renderTimeWithLocation(day.morningRecord?.time_out, day.morningRecord, false)}
+                          {renderTimeWithLocation(r1?.time_out, r1, false)}
                         </td>
-                        <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
-                          {renderTimeWithLocation(day.afternoonRecord?.time_in, day.afternoonRecord, true)}
-                        </td>
-                        <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
-                          {renderTimeWithLocation(day.afternoonRecord?.time_out, day.afternoonRecord, false)}
-                        </td>
+                        {slots.slot2.key && (
+                          <>
+                            <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
+                              {renderTimeWithLocation(r2?.time_in, r2, true)}
+                            </td>
+                            <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
+                              {renderTimeWithLocation(r2?.time_out, r2, false)}
+                            </td>
+                          </>
+                        )}
                         <td className="py-3.5 px-4 text-center font-bold text-gray-900 border-l border-gray-100">
                           {day.totalHours > 0 ? `${day.totalHours.toFixed(1)}h` : '--'}
                         </td>
@@ -760,6 +847,10 @@ export function Admin() {
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200">
                               <ClockIcon className="w-3 h-3" /> In Progress
                             </span>
+                          ) : day.status === 'incomplete' ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200">
+                              <AlertCircle className="w-3 h-3" /> {day.statusLabel}
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200">
                               <CheckCircle className="w-3 h-3" /> {day.statusLabel}
@@ -767,10 +858,12 @@ export function Admin() {
                           )}
                         </td>
                       </tr>
-                    ))}
+                    )})}
                   </tbody>
                 </table>
               </div>
+                )
+              })()}
 
               {totalPages > 1 && (
                 <div className="flex items-center justify-between mt-6 pt-6 border-t border-gray-200">
@@ -835,34 +928,34 @@ export function Admin() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-5 sm:p-6 text-white shadow-md">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <Users className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{employees.length}</span>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <Users className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{employees.length}</span>
           </div>
-          <p className="text-blue-100 text-xs sm:text-sm font-medium">Total Staff</p>
+          <p className="text-blue-100 text-[11px] sm:text-xs font-medium">Total Staff</p>
         </div>
-        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-5 sm:p-6 text-white shadow-md">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <CheckCircle className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{employees.filter(e => e.role === 'user').length}</span>
+        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{employees.filter(e => e.role === 'user').length}</span>
           </div>
-          <p className="text-emerald-100 text-xs sm:text-sm font-medium">Regular Employees</p>
+          <p className="text-emerald-100 text-[11px] sm:text-xs font-medium">Regular Employees</p>
         </div>
-        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-5 sm:p-6 text-white shadow-md">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <Hourglass className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{employees.filter(e => e.status !== 'approved').length}</span>
+        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <Hourglass className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{employees.filter(e => e.status !== 'approved').length}</span>
           </div>
-          <p className="text-amber-100 text-xs sm:text-sm font-medium">Pending Approvals</p>
+          <p className="text-amber-100 text-[11px] sm:text-xs font-medium">Pending Approvals</p>
         </div>
-        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg p-5 sm:p-6 text-white shadow-md">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <User className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{employees.filter(e => e.role === 'admin').length}</span>
+        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <User className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{employees.filter(e => e.role === 'admin').length}</span>
           </div>
-          <p className="text-purple-100 text-xs sm:text-sm font-medium">Administrators</p>
+          <p className="text-purple-100 text-[11px] sm:text-xs font-medium">Administrators</p>
         </div>
       </div>
 
@@ -1006,11 +1099,16 @@ export function Admin() {
                               )}
                             </p>
                             <p className="text-xs text-gray-500 mt-0.5">{emp.position || 'No Position'}</p>
+                            {emp.role !== 'admin' && (
+                              <p className="text-[11px] text-indigo-700 font-semibold mt-0.5 flex items-center gap-1">
+                                <Clock size={11} /> {getScheduleBadgeText(emp.work_schedule)}
+                              </p>
+                            )}
                           </div>
                           <button
                             onClick={(e) => openEditModal(emp, e)}
                             className="p-1 text-gray-400 hover:text-primary-600 hover:bg-gray-100 rounded transition-colors"
-                            title="Edit Department / Position"
+                            title="Edit Role & Work Schedule"
                           >
                             <Edit3 size={13} />
                           </button>
@@ -1089,14 +1187,14 @@ export function Admin() {
         )}
       </div>
 
-      {/* Edit Department & Position Modal */}
+      {/* Edit Department, Position & Work Schedule Modal */}
       {editingEmp && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full border border-gray-200 p-6 space-y-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full border border-gray-200 p-6 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-primary-600" />
-                <h3 className="font-bold text-gray-900 text-base">Assign Department & Position</h3>
+                <h3 className="font-bold text-gray-900 text-base">Edit Role & Work Schedule</h3>
               </div>
               <button
                 onClick={() => setEditingEmp(null)}
@@ -1107,36 +1205,138 @@ export function Admin() {
             </div>
 
             <p className="text-xs text-gray-500">
-              Updating role details for <strong className="text-gray-900">{editingEmp.full_name}</strong> ({editingEmp.email})
+              Updating details & shift schedule for <strong className="text-gray-900">{editingEmp.full_name}</strong> ({editingEmp.email})
             </p>
 
             <form onSubmit={handleSaveEmpEdit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Department / Office
-                </label>
-                <input
-                  type="text"
-                  value={editDept}
-                  onChange={(e) => setEditDept(e.target.value)}
-                  placeholder="e.g. Treasury Office, RHU, Engineering..."
-                  required
-                  className="w-full px-3.5 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 text-sm"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Department / Office
+                  </label>
+                  <input
+                    type="text"
+                    value={editDept}
+                    onChange={(e) => setEditDept(e.target.value)}
+                    placeholder="e.g. Treasury, RHU..."
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Position / Designation
+                  </label>
+                  <input
+                    type="text"
+                    value={editPos}
+                    onChange={(e) => setEditPos(e.target.value)}
+                    placeholder="e.g. Nurse, Guard..."
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 text-sm"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Position / Designation
-                </label>
-                <input
-                  type="text"
-                  value={editPos}
-                  onChange={(e) => setEditPos(e.target.value)}
-                  placeholder="e.g. Administrative Officer, Nurse..."
-                  required
-                  className="w-full px-3.5 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 text-sm"
-                />
+              {/* Staff Schedule Presets */}
+              <div className="border-t border-gray-100 pt-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-primary-600" /> Staff Shift Schedule
+                  </label>
+                  <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                    {getScheduleBadgeText(editSchedule)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {Object.values(SCHEDULE_PRESETS).map((preset) => (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      onClick={() => applySchedulePreset(preset.key)}
+                      className={`p-2 rounded-md border text-left transition-all cursor-pointer ${
+                        editSchedule.preset === preset.key
+                          ? 'border-primary-600 bg-primary-50 text-primary-900 ring-1 ring-primary-500'
+                          : 'border-gray-200 hover:bg-gray-50 text-gray-700'
+                      }`}
+                    >
+                      <p className="text-xs font-bold leading-tight">{preset.name}</p>
+                      <p className="text-[10px] text-gray-500 mt-0.5 leading-tight">{preset.description}</p>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Individual Shift Toggles & Time Windows */}
+                <div className="space-y-2 bg-gray-50 p-3 rounded-lg border border-gray-200">
+                  {[
+                    { key: 'morning', label: 'Morning Shift', icon: <Sun className="w-3.5 h-3.5 text-amber-500" /> },
+                    { key: 'afternoon', label: 'Afternoon Shift', icon: <Sunset className="w-3.5 h-3.5 text-orange-500" /> },
+                    { key: 'night', label: 'Night Shift', icon: <Moon className="w-3.5 h-3.5 text-indigo-600" /> }
+                  ].map(({ key, label, icon }) => {
+                    const shift = editSchedule[key]
+                    return (
+                      <div key={key} className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded border border-gray-200">
+                        <label className="flex items-center gap-2 text-xs font-semibold text-gray-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={!!shift.enabled}
+                            onChange={(e) => updateShiftField(key, 'enabled', e.target.checked)}
+                            className="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                          />
+                          {icon}
+                          <span>{label}</span>
+                        </label>
+                        {shift.enabled ? (
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <input
+                              type="time"
+                              value={shift.start}
+                              onChange={(e) => updateShiftField(key, 'start', e.target.value)}
+                              className="px-2 py-1 border border-gray-300 rounded text-xs"
+                            />
+                            <span className="text-gray-400">to</span>
+                            <input
+                              type="time"
+                              value={shift.end}
+                              onChange={(e) => updateShiftField(key, 'end', e.target.value)}
+                              className="px-2 py-1 border border-gray-300 rounded text-xs"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-gray-400 italic">Not scheduled</span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* CSC Form 48 Official Hours Labels */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                      DTR Regular Days Hours
+                    </label>
+                    <input
+                      type="text"
+                      value={editSchedule.regular_days_label || ''}
+                      onChange={(e) => setEditSchedule(prev => ({ ...prev, regular_days_label: e.target.value }))}
+                      placeholder="1:00-5:00PM; 6:00-10:00PM"
+                      className="w-full px-3 py-1.5 border border-gray-300 rounded-md text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                      DTR Saturdays (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={editSchedule.saturdays_label || ''}
+                      onChange={(e) => setEditSchedule(prev => ({ ...prev, saturdays_label: e.target.value }))}
+                      placeholder="e.g. Same / On-Call"
+                      className="w-full px-3 py-1.5 border border-gray-300 rounded-md text-xs"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

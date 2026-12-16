@@ -13,6 +13,7 @@ import {
   TrendingUp,
   Sun,
   Sunset,
+  Moon,
   User,
   Users,
   Shield,
@@ -21,6 +22,8 @@ import {
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { generateDTRPDF } from '../utils/generateDTRPDF'
+import { classifyRecordSession, computeDayAttendanceStatus, normalizeSchedule } from '../utils/scheduleUtils'
+import { cacheAttendanceList, getCachedAttendanceList } from '../utils/offlineSync'
 
 export function History() {
   const { profile } = useAuth()
@@ -50,15 +53,22 @@ export function History() {
     }
   }, [profile, isAdmin])
 
+  useEffect(() => {
+    if (!profile) return
+    const handleSynced = () => fetchAttendance()
+    window.addEventListener('attendance-synced', handleSynced)
+    return () => window.removeEventListener('attendance-synced', handleSynced)
+  }, [profile, isAdmin])
+
   const fetchAttendance = async () => {
     try {
       setLoading(true)
 
       if (isAdmin) {
-        // Fetch all staff profiles
+        // Fetch all staff profiles (use '*' so missing optional migration columns don't break fetch)
         const { data: profData, error: profErr } = await supabase
           .from('profiles')
-          .select('id, full_name, email, role, phone, address')
+          .select('*')
           .eq('role', 'user')
           .order('full_name', { ascending: true })
 
@@ -73,6 +83,7 @@ export function History() {
 
         if (recErr) throw recErr
         setAttendance(recData || [])
+        cacheAttendanceList('admin_all', recData || [])
       } else {
         // Fetch current user's attendance records
         const { data, error } = await supabase
@@ -83,9 +94,12 @@ export function History() {
 
         if (error) throw error
         setAttendance(data || [])
+        cacheAttendanceList(`user_${profile.id}`, data || [])
       }
     } catch (error) {
       console.error('Error fetching attendance:', error)
+      const cached = getCachedAttendanceList(isAdmin ? 'admin_all' : `user_${profile?.id}`)
+      if (cached) setAttendance(cached)
     } finally {
       setLoading(false)
     }
@@ -117,21 +131,23 @@ export function History() {
           dateObj,
           morningRecord: null,
           afternoonRecord: null,
+          nightRecord: null,
           records: []
         }
       }
 
       groups[groupKey].records.push(record)
 
-      const hour = parseInt(dateObj.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        hour12: false,
-        timeZone: 'Asia/Manila'
-      }), 10)
+      const sched = normalizeSchedule(recordUser?.work_schedule)
+      const session = classifyRecordSession(record, sched)
 
-      if (hour < 12) {
+      if (session === 'MORNING') {
         if (!groups[groupKey].morningRecord || new Date(record.time_in) < new Date(groups[groupKey].morningRecord.time_in)) {
           groups[groupKey].morningRecord = record
+        }
+      } else if (session === 'NIGHT') {
+        if (!groups[groupKey].nightRecord || new Date(record.time_in) < new Date(groups[groupKey].nightRecord.time_in)) {
+          groups[groupKey].nightRecord = record
         }
       } else {
         if (!groups[groupKey].afternoonRecord || new Date(record.time_in) < new Date(groups[groupKey].afternoonRecord.time_in)) {
@@ -143,6 +159,7 @@ export function History() {
     return Object.values(groups).map((day) => {
       let morningHours = 0
       let afternoonHours = 0
+      let nightHours = 0
 
       if (day.morningRecord?.time_in && day.morningRecord?.time_out) {
         morningHours = (new Date(day.morningRecord.time_out) - new Date(day.morningRecord.time_in)) / (1000 * 60 * 60)
@@ -152,33 +169,18 @@ export function History() {
         afternoonHours = (new Date(day.afternoonRecord.time_out) - new Date(day.afternoonRecord.time_in)) / (1000 * 60 * 60)
       }
 
-      const totalHours = morningHours + afternoonHours
-
-      const hasOpenSession =
-        (day.morningRecord && !day.morningRecord.time_out) ||
-        (day.afternoonRecord && !day.afternoonRecord.time_out)
-
-      let status = 'in-progress'
-      let statusLabel = 'In Progress'
-
-      if (hasOpenSession) {
-        status = 'in-progress'
-        statusLabel = 'In Progress'
-      } else if (day.morningRecord?.time_out && day.afternoonRecord?.time_out) {
-        status = 'completed'
-        statusLabel = 'Full Day'
-      } else if (day.morningRecord?.time_out && !day.afternoonRecord) {
-        status = 'completed'
-        statusLabel = 'Morning Only'
-      } else if (!day.morningRecord && day.afternoonRecord?.time_out) {
-        status = 'completed'
-        statusLabel = 'Afternoon Only'
+      if (day.nightRecord?.time_in && day.nightRecord?.time_out) {
+        nightHours = (new Date(day.nightRecord.time_out) - new Date(day.nightRecord.time_in)) / (1000 * 60 * 60)
       }
+
+      const totalHours = morningHours + afternoonHours + nightHours
+      const { status, statusLabel } = computeDayAttendanceStatus(day, day.user?.work_schedule)
 
       return {
         ...day,
         morningHours,
         afternoonHours,
+        nightHours,
         totalHours: totalHours > 0 ? totalHours : 0,
         status,
         statusLabel,
@@ -439,6 +441,13 @@ export function History() {
         </span>
       )
     }
+    if (day.status === 'incomplete') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200">
+          <AlertCircle className="w-3 h-3" /> {day.statusLabel}
+        </span>
+      )
+    }
     if (day.statusLabel === 'Full Day') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200">
@@ -482,39 +491,39 @@ export function History() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-5 sm:p-6 text-white shadow-md">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <Calendar className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{stats.totalDays}</span>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <Calendar className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{stats.totalDays}</span>
           </div>
-          <p className="text-blue-100 text-xs sm:text-sm font-medium">
+          <p className="text-blue-100 text-[11px] sm:text-xs font-medium">
             {isAdmin ? 'Total Daily Records' : 'Logged Days'}
           </p>
         </div>
 
-        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg p-5 sm:p-6 text-white shadow-md">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <Clock className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{stats.totalHours}h</span>
+        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <Clock className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{stats.totalHours}h</span>
           </div>
-          <p className="text-purple-100 text-xs sm:text-sm font-medium">Total Hours Logged</p>
+          <p className="text-purple-100 text-[11px] sm:text-xs font-medium">Total Hours Logged</p>
         </div>
 
-        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-5 sm:p-6 text-white shadow-md">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <CheckCircle className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{stats.attendanceRate}%</span>
+        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{stats.attendanceRate}%</span>
           </div>
-          <p className="text-emerald-100 text-xs sm:text-sm font-medium">Completion Rate</p>
+          <p className="text-emerald-100 text-[11px] sm:text-xs font-medium">Completion Rate</p>
         </div>
 
-        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-5 sm:p-6 text-white shadow-md">
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <TrendingUp className="w-7 h-7 sm:w-8 sm:h-8 opacity-80" />
-            <span className="text-2xl sm:text-3xl font-bold">{stats.avgDailyHours}h</span>
+        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
+          <div className="flex items-center justify-between mb-1">
+            <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
+            <span className="text-lg sm:text-xl font-bold">{stats.avgDailyHours}h</span>
           </div>
-          <p className="text-amber-100 text-xs sm:text-sm font-medium">Avg Hours Per Day</p>
+          <p className="text-amber-100 text-[11px] sm:text-xs font-medium">Avg Hours Per Day</p>
         </div>
       </div>
 
@@ -637,6 +646,7 @@ export function History() {
               <option value="all">All Status</option>
               <option value="completed">Completed</option>
               <option value="in-progress">In Progress</option>
+              <option value="incomplete">Incomplete / Time In Only</option>
             </select>
 
             <button
@@ -712,6 +722,13 @@ export function History() {
                         <Sunset className="w-3 h-3 text-orange-300" /> Afternoon (PM)
                       </span>
                     </th>
+                    {filteredDays.some(d => d.nightRecord || d.user?.work_schedule?.night?.enabled) && (
+                    <th className="py-2.5 px-3 font-bold text-center border-l border-white/20" colSpan={2}>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/20 uppercase tracking-wider text-[10px]">
+                        <Moon className="w-3 h-3 text-indigo-200" /> Night Shift
+                      </span>
+                    </th>
+                    )}
                     <th className="py-3.5 px-4 font-bold text-center border-l border-white/20" rowSpan={2}>
                       Total Hours
                     </th>
@@ -724,6 +741,12 @@ export function History() {
                     <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
                     <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time In</th>
                     <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
+                    {filteredDays.some(d => d.nightRecord || d.user?.work_schedule?.night?.enabled) && (
+                      <>
+                        <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time In</th>
+                        <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-sm">
@@ -780,6 +803,18 @@ export function History() {
                       <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
                         {renderTimeWithLocation(day.afternoonRecord?.time_out, day.afternoonRecord, false)}
                       </td>
+
+                      {/* Night Shift (when any displayed staff uses night shift) */}
+                      {filteredDays.some(d => d.nightRecord || d.user?.work_schedule?.night?.enabled) && (
+                        <>
+                          <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-indigo-50/20">
+                            {renderTimeWithLocation(day.nightRecord?.time_in, day.nightRecord, true)}
+                          </td>
+                          <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-indigo-50/20">
+                            {renderTimeWithLocation(day.nightRecord?.time_out, day.nightRecord, false)}
+                          </td>
+                        </>
+                      )}
 
                       {/* Hours */}
                       <td className="py-3.5 px-4 text-center font-bold text-gray-900 border-l border-gray-100">
@@ -894,6 +929,24 @@ export function History() {
                         </div>
                       </div>
                     </div>
+
+                    {day.nightRecord && (
+                      <div className="col-span-2 bg-indigo-50/60 border border-indigo-200/60 rounded-md p-2.5">
+                        <div className="flex items-center gap-1 text-indigo-800 font-bold mb-1.5 text-[10px] uppercase tracking-wider">
+                          <Moon className="w-3.5 h-3.5 text-indigo-600" /> Night Shift
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-gray-700 text-[11px]">
+                          <div className="flex justify-between items-center">
+                            <span className="text-gray-400">In:</span>
+                            <span className="font-bold text-gray-900">{formatTime(day.nightRecord?.time_in)}</span>
+                          </div>
+                          <div className="flex justify-between items-center">
+                            <span className="text-gray-400">Out:</span>
+                            <span className="font-bold text-gray-900">{formatTime(day.nightRecord?.time_out)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between pt-1 text-xs text-gray-500">

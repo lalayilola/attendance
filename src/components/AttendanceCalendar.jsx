@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { isRecordLate } from '../utils/scheduleUtils'
 
-export function AttendanceCalendar({ attendanceRecords }) {
+export function AttendanceCalendar({ attendanceRecords, workSchedule }) {
   const [currentDate, setCurrentDate] = useState(new Date())
   const [calendarDays, setCalendarDays] = useState([])
 
@@ -35,10 +36,7 @@ export function AttendanceCalendar({ attendanceRecords }) {
       let status = 'none'
       if (dayRecords.length > 0) {
         const hasCompleteRecords = dayRecords.every(r => r.time_out)
-        const hasLateArrival = dayRecords.some(r => {
-          const hour = new Date(r.time_in).getHours()
-          return hour >= 9 // Consider late if after 9 AM
-        })
+        const hasLateArrival = dayRecords.some(r => isRecordLate(r, workSchedule))
         
         if (hasCompleteRecords) {
           status = hasLateArrival ? 'late' : 'present'
