@@ -352,6 +352,17 @@ GRANT EXECUTE ON FUNCTION public.decide_attendance_correction(UUID, BOOLEAN) TO 
 ALTER TABLE public.leave_requests ADD COLUMN IF NOT EXISTS user_name TEXT;
 ALTER TABLE public.attendance_corrections ADD COLUMN IF NOT EXISTS user_name TEXT;
 
+-- Ensure optional profile columns referenced by RPCs exist on legacy
+-- databases. Without `department`, the scan-PIN branch of
+-- record_attendance() fails with "column department does not exist",
+-- which surfaces on the hardware scanner as a generic scan failure.
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS department TEXT DEFAULT '';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS position TEXT DEFAULT '';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS gender TEXT DEFAULT '';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone TEXT DEFAULT '';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS address TEXT DEFAULT '';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS profile_picture TEXT DEFAULT '';
+
 -- ------------------------------------------------------------
 -- 7. Admin-safe staff name lookup RPC (bypasses profiles policies)
 -- ------------------------------------------------------------
