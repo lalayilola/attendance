@@ -734,42 +734,56 @@ export function History() {
       )}
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
-          <div className="flex items-center justify-between mb-1">
-            <Calendar className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
-            <span className="text-lg sm:text-xl font-bold">{stats.totalDays}</span>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
+              {isAdmin ? 'Total Daily Records' : 'Logged Days'}
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">{stats.totalDays}</p>
           </div>
-          <p className="text-blue-100 text-[11px] sm:text-xs font-medium">
-            {isAdmin ? 'Total Daily Records' : 'Logged Days'}
-          </p>
+          <div className="w-9 h-9 rounded-control bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center shrink-0">
+            <Calendar className="w-4 h-4" />
+          </div>
         </div>
 
-        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
-          <div className="flex items-center justify-between mb-1">
-            <Clock className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
-            <span className="text-lg sm:text-xl font-bold">{stats.totalHours}h</span>
+        <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
+              Total Hours Logged
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">{stats.totalHours}h</p>
           </div>
-          <p className="text-purple-100 text-[11px] sm:text-xs font-medium">Total Hours Logged</p>
+          <div className="w-9 h-9 rounded-control bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+            <Clock className="w-4 h-4" />
+          </div>
         </div>
 
-        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
-          <div className="flex items-center justify-between mb-1">
-            <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
-            <span className="text-lg sm:text-xl font-bold">{stats.attendanceRate}%</span>
+        <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
+              Completion Rate
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">{stats.attendanceRate}%</p>
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              {stats.lateDays} late · {stats.undertimeDays} undertime
+            </p>
           </div>
-          <p className="text-emerald-100 text-[11px] sm:text-xs font-medium">Completion Rate</p>
-          <p className="text-emerald-100/90 text-[10px] mt-0.5">
-            {stats.lateDays} late arrival{stats.lateDays !== 1 ? 's' : ''} · {stats.undertimeDays} undertime day{stats.undertimeDays !== 1 ? 's' : ''}
-          </p>
+          <div className="w-9 h-9 rounded-control bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <CheckCircle className="w-4 h-4" />
+          </div>
         </div>
 
-        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
-          <div className="flex items-center justify-between mb-1">
-            <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
-            <span className="text-lg sm:text-xl font-bold">{stats.avgDailyHours}h</span>
+        <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 truncate">
+              Avg Hours Per Day
+            </p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">{stats.avgDailyHours}h</p>
           </div>
-          <p className="text-amber-100 text-[11px] sm:text-xs font-medium">Avg Hours Per Day</p>
+          <div className="w-9 h-9 rounded-control bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <TrendingUp className="w-4 h-4" />
+          </div>
         </div>
       </div>
 
@@ -884,12 +898,12 @@ export function History() {
           <button
             onClick={handleExportCSV}
             disabled={filteredDays.length === 0}
-            className="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-4 py-2.5 rounded-lg font-bold text-xs sm:text-sm transition-all shadow-sm hover:shadow-md active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed border border-emerald-700/20"
+            className="ui-btn ui-btn-success"
             title="Export all filtered attendance records to styled Excel (.xls) report"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            <span>EXPORT ALL (EXCEL)</span>
-            <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-extrabold">
+            <span>Export All (Excel)</span>
+            <span className="px-1.5 py-0.5 rounded bg-white/20 text-[11px] font-semibold tabular-nums">
               {filteredDays.length}
             </span>
           </button>
@@ -1054,7 +1068,7 @@ export function History() {
             <div className="hidden sm:block overflow-x-auto">
               <table className={`border-collapse text-xs sm:text-sm ${isAdmin ? 'w-full' : 'w-full table-fixed'}`}>
                 <thead>
-                  <tr className="bg-gradient-to-r from-primary-600 to-primary-700 text-white text-xs">
+                  <tr className="bg-primary-700 text-white text-xs">
                     {isAdmin && (
                       <th className="py-2.5 px-2 sm:px-3 font-bold text-left rounded-tl-lg" rowSpan={2}>
                         <div className="flex items-center gap-1.5">

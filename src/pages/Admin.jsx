@@ -695,71 +695,72 @@ export function Admin() {
         )}
 
         {/* Employee Header */}
-        <div className="bg-gradient-to-r from-primary-600 to-primary-800 rounded-2xl p-8 text-white shadow-xl">
+        <div className="ui-card border-l-4 border-l-primary-700 p-5 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 min-w-0">
               <button
                 onClick={() => setSelectedEmployee(null)}
-                className="p-2 bg-white/20 hover:bg-white/30 rounded-lg transition-colors"
+                className="p-2 rounded-control border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition-colors shrink-0"
+                title="Back to Staff Directory"
               >
-                <ArrowLeft className="w-5 h-5" />
+                <ArrowLeft className="w-4 h-4" />
               </button>
-              <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center shadow-lg">
+              <div className="w-14 h-14 bg-primary-50 border border-primary-200 rounded-panel flex items-center justify-center shrink-0 overflow-hidden">
                 {selectedEmployee.profile_picture ? (
                   <img
                     src={selectedEmployee.profile_picture}
                     alt="Profile"
-                    className="w-14 h-14 rounded-full object-cover"
+                    className="w-full h-full object-cover"
                   />
                 ) : (
-                  <User className="w-8 h-8 text-primary-600" />
+                  <User className="w-7 h-7 text-primary-700" />
                 )}
               </div>
-              <div>
-                <h1 className="text-2xl lg:text-3xl font-bold">{selectedEmployee.full_name}</h1>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-primary-100 text-sm">
-                  {selectedEmployee.position && <span>{selectedEmployee.position}</span>}
+              <div className="min-w-0">
+                <h1 className="ui-page-title truncate">{selectedEmployee.full_name}</h1>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-slate-600 text-xs sm:text-sm">
+                  {selectedEmployee.position && <span className="font-medium">{selectedEmployee.position}</span>}
                   {selectedEmployee.department && (
-                    <span className="flex items-center gap-1">
-                      <Building2 className="w-4 h-4" /> {selectedEmployee.department}
+                    <span className="inline-flex items-center gap-1">
+                      <Building2 className="w-3.5 h-3.5 text-slate-400" /> {selectedEmployee.department}
                     </span>
                   )}
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 text-white font-semibold text-xs">
-                    <Clock className="w-3.5 h-3.5" /> {getScheduleBadgeText(selectedEmployee.work_schedule)} ({buildOfficialHoursLabel(selectedEmployee.work_schedule)})
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-[11px]">
+                    <Clock className="w-3 h-3 text-primary-600" /> {getScheduleBadgeText(selectedEmployee.work_schedule)} ({buildOfficialHoursLabel(selectedEmployee.work_schedule)})
                   </span>
                   <button
                     onClick={(e) => openEditModal(selectedEmployee, e)}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-white/20 hover:bg-white/30 text-white font-semibold text-xs transition-colors cursor-pointer"
+                    className="ui-btn ui-btn-subtle ui-btn-sm py-0.5 px-2 text-[11px]"
                   >
                     <Edit3 size={12} /> Edit Role & Schedule
                   </button>
                   {selectedEmployee.phone && (
-                    <span className="flex items-center gap-1">
-                      <Phone className="w-4 h-4" /> {selectedEmployee.phone}
+                    <span className="inline-flex items-center gap-1 text-xs">
+                      <Phone className="w-3.5 h-3.5 text-slate-400" /> {selectedEmployee.phone}
                     </span>
                   )}
                 </div>
-                <p className="text-primary-100 text-sm mt-1 flex items-center gap-1">
-                  <Mail className="w-4 h-4" /> {selectedEmployee.email}
+                <p className="text-slate-500 text-xs mt-1 flex items-center gap-1">
+                  <Mail className="w-3.5 h-3.5 text-slate-400" /> {selectedEmployee.email}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <span className="inline-block px-3 py-1 bg-white/20 rounded-full text-sm capitalize">
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+              <span className="ui-badge bg-slate-100 border-slate-200 text-slate-700 capitalize">
                 {selectedEmployee.role}
               </span>
-              <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium ${selectedEmployee.status === 'approved'
-                  ? 'bg-green-100 text-green-700'
-                  : 'bg-yellow-100 text-yellow-700'
+              <span className={`ui-badge ${selectedEmployee.status === 'approved'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-amber-50 border-amber-200 text-amber-800'
                 }`}>
                 {selectedEmployee.status === 'approved' ? 'Approved' : 'Pending Approval'}
               </span>
               {selectedEmployee.status !== 'approved' && (
                 <button
                   onClick={(e) => approveEmployee(selectedEmployee, e)}
-                  className="flex items-center gap-1.5 px-3 py-1 bg-white text-primary-700 text-sm font-medium rounded-lg hover:bg-primary-50 transition-colors"
+                  className="ui-btn ui-btn-primary ui-btn-sm"
                 >
-                  <UserCheck className="w-4 h-4" />
+                  <UserCheck className="w-3.5 h-3.5" />
                   Approve
                 </button>
               )}
@@ -768,32 +769,38 @@ export function Admin() {
         </div>
 
         {/* Stats Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-          <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl p-6 text-white shadow-lg">
-            <div className="flex items-center justify-between mb-4">
-              <FileText className="w-8 h-8 opacity-80" />
-              <span className="text-3xl font-bold">{recordStats.totalRecords}</span>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Records</p>
+              <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{recordStats.totalRecords}</p>
             </div>
-            <p className="text-blue-100 font-medium">Total Records</p>
+            <div className="w-9 h-9 rounded-control bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4" />
+            </div>
           </div>
-          <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-2xl p-6 text-white shadow-lg">
-            <div className="flex items-center justify-between mb-4">
-              <Clock className="w-8 h-8 opacity-80" />
-              <span className="text-3xl font-bold">{recordStats.totalHours}h</span>
+          <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Hours</p>
+              <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{recordStats.totalHours}h</p>
             </div>
-            <p className="text-purple-100 font-medium">Total Hours</p>
+            <div className="w-9 h-9 rounded-control bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4" />
+            </div>
           </div>
-          <div className="bg-gradient-to-br from-green-500 to-green-600 rounded-2xl p-6 text-white shadow-lg">
-            <div className="flex items-center justify-between mb-4">
-              <CheckCircle className="w-8 h-8 opacity-80" />
-              <span className="text-3xl font-bold">{recordStats.completed}</span>
+          <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Completed Days</p>
+              <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{recordStats.completed}</p>
             </div>
-            <p className="text-green-100 font-medium">Completed Days</p>
+            <div className="w-9 h-9 rounded-control bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <CheckCircle className="w-4 h-4" />
+            </div>
           </div>
         </div>
 
         {/* Date Filters + DTR */}
-        <div className="bg-white rounded-2xl shadow-lg border border-gray-200 p-6">
+        <div className="ui-card p-5 sm:p-6">
           <h2 className="text-xl font-bold text-gray-900 mb-4">Attendance Records</h2>
           <div className="flex flex-wrap gap-4 items-end">
             <div className="flex-1 min-w-[200px]">
@@ -886,7 +893,7 @@ export function Admin() {
         </div>
 
         {/* Records Table */}
-        <div className="bg-white rounded-2xl shadow-lg border border-gray-200 p-6">
+        <div className="bg-white rounded-panel shadow-panel border border-slate-200 p-5 sm:p-6">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-2">
               <ClockIcon className="w-5 h-5 text-primary-600" />
@@ -927,7 +934,7 @@ export function Admin() {
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse">
                   <thead>
-                    <tr className="bg-gradient-to-r from-primary-600 to-primary-700 text-white text-xs">
+                    <tr className="bg-primary-700 text-white text-xs">
                       <th className="py-3.5 px-4 font-bold text-left rounded-tl-lg" rowSpan={2}>
                         <div className="flex items-center gap-1.5">
                           <Calendar className="w-4 h-4" /> Date
@@ -1083,46 +1090,54 @@ export function Admin() {
         </div>
         <button
           onClick={exportEmployeesToCSV}
-          className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-4 py-2.5 rounded-lg font-bold text-xs sm:text-sm shadow-sm hover:shadow-md transition-all active:scale-[0.98] cursor-pointer self-start sm:self-auto border border-emerald-700/20"
+          className="ui-btn ui-btn-success self-start sm:self-auto"
           title="Download styled Staff Directory Excel (.xls) report"
         >
           <FileSpreadsheet className="w-4 h-4" />
           <span>Export Staff Directory (Excel)</span>
-          <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-extrabold">
+          <span className="px-1.5 py-0.5 rounded bg-white/20 text-[11px] font-semibold tabular-nums">
             {employees.length}
           </span>
         </button>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
-          <div className="flex items-center justify-between mb-1">
-            <Users className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
-            <span className="text-lg sm:text-xl font-bold">{employees.length}</span>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total Staff</p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{employees.length}</p>
           </div>
-          <p className="text-blue-100 text-[11px] sm:text-xs font-medium">Total Staff</p>
+          <div className="w-9 h-9 rounded-control bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center shrink-0">
+            <Users className="w-4 h-4" />
+          </div>
         </div>
-        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
-          <div className="flex items-center justify-between mb-1">
-            <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
-            <span className="text-lg sm:text-xl font-bold">{employees.filter(e => e.role === 'user').length}</span>
+        <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Regular Employees</p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{employees.filter(e => e.role === 'user').length}</p>
           </div>
-          <p className="text-emerald-100 text-[11px] sm:text-xs font-medium">Regular Employees</p>
+          <div className="w-9 h-9 rounded-control bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <CheckCircle className="w-4 h-4" />
+          </div>
         </div>
-        <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
-          <div className="flex items-center justify-between mb-1">
-            <Hourglass className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
-            <span className="text-lg sm:text-xl font-bold">{employees.filter(e => e.status !== 'approved').length}</span>
+        <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Pending Approvals</p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{employees.filter(e => e.status !== 'approved').length}</p>
           </div>
-          <p className="text-amber-100 text-[11px] sm:text-xs font-medium">Pending Approvals</p>
+          <div className="w-9 h-9 rounded-control bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <Hourglass className="w-4 h-4" />
+          </div>
         </div>
-        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
-          <div className="flex items-center justify-between mb-1">
-            <User className="w-4 h-4 sm:w-5 sm:h-5 opacity-85" />
-            <span className="text-lg sm:text-xl font-bold">{employees.filter(e => e.role === 'admin').length}</span>
+        <div className="ui-card px-4 py-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Administrators</p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{employees.filter(e => e.role === 'admin').length}</p>
           </div>
-          <p className="text-purple-100 text-[11px] sm:text-xs font-medium">Administrators</p>
+          <div className="w-9 h-9 rounded-control bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+            <User className="w-4 h-4" />
+          </div>
         </div>
       </div>
 
@@ -1150,13 +1165,13 @@ export function Admin() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleBulkApprove}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-bold transition-all shadow-sm cursor-pointer"
             >
               <UserCheck size={14} /> Approve Selected
             </button>
             <button
               onClick={handleBulkReject}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-xs font-bold transition-all shadow-sm cursor-pointer"
             >
               <Trash2 size={14} /> Reject / Delete Selected
             </button>
@@ -1197,7 +1212,7 @@ export function Admin() {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr className="bg-gradient-to-r from-primary-600 to-primary-700 text-white text-xs">
+                <tr className="bg-primary-700 text-white text-xs">
                   <th className="py-3 px-3 text-center w-10 rounded-tl-lg">
                     <input
                       type="checkbox"
@@ -1357,7 +1372,7 @@ export function Admin() {
       {/* Edit Department, Position & Work Schedule Modal */}
       {editingEmp && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full border border-gray-200 p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white rounded-panel shadow-modal max-w-lg w-full border border-slate-200 p-6 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-primary-600" />

@@ -471,16 +471,27 @@ export function AIAssistant({ bottomOffsetClass = 'bottom-5' }) {
         'My summary'
       ]
 
+  useEffect(() => {
+    if (!isOpen) return
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isOpen])
+
   return (
     <>
       {/* Floating AI Chat Window */}
       {isOpen && (
         <div
-          className={`fixed right-4 ${bottomOffsetClass === 'bottom-20' ? 'bottom-36' : 'bottom-20'} sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-96 bg-white rounded-xl border border-gray-200 shadow-2xl flex flex-col overflow-hidden animate-fade-in`}
+          role="dialog"
+          aria-label="Attendance AI Assistant"
+          className={`fixed right-4 ${bottomOffsetClass === 'bottom-20' ? 'bottom-36' : 'bottom-20'} sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-96 bg-white rounded-panel border border-slate-200 shadow-modal flex flex-col overflow-hidden animate-fade-in`}
           style={{ maxHeight: 'min(540px, calc(100vh - 7rem))' }}
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-primary-700 to-primary-800 text-white px-4 py-3 flex items-center justify-between">
+          <div className="bg-primary-700 text-white px-4 py-3 flex items-center justify-between border-b border-primary-800">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center flex-shrink-0">
                 <Bot className="w-4 h-4 text-white" />
@@ -499,17 +510,21 @@ export function AIAssistant({ bottomOffsetClass = 'bottom-5' }) {
             </div>
             <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={loadLiveAttendance}
                 disabled={loadingData}
                 className="p-1.5 rounded-md hover:bg-white/15 transition-colors disabled:opacity-50"
                 title="Refresh live data"
+                aria-label="Refresh live attendance data"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`} />
               </button>
               <button
+                type="button"
                 onClick={() => setIsOpen(false)}
                 className="p-1.5 rounded-md hover:bg-white/15 transition-colors"
                 title="Close AI Assistant"
+                aria-label="Close AI Assistant"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -589,8 +604,9 @@ export function AIAssistant({ bottomOffsetClass = 'bottom-5' }) {
             <button
               type="submit"
               disabled={!input.trim()}
-              className="p-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white disabled:opacity-40 transition-colors"
+              className="p-2 rounded-control bg-primary-600 hover:bg-primary-700 text-white disabled:opacity-40 transition-colors"
               title="Send"
+              aria-label="Send question"
             >
               <Send className="w-3.5 h-3.5" />
             </button>
@@ -600,10 +616,12 @@ export function AIAssistant({ bottomOffsetClass = 'bottom-5' }) {
 
       {/* Floating Lower-Right Trigger Icon */}
       <button
+        type="button"
         onClick={() => setIsOpen((v) => !v)}
-        aria-label="Open Attendance AI Assistant"
+        aria-label={isOpen ? 'Close Attendance AI Assistant' : 'Open Attendance AI Assistant'}
+        aria-expanded={isOpen}
         title="Attendance AI Assistant"
-        className={`fixed right-4 ${bottomOffsetClass} sm:right-6 z-50 w-12 h-12 rounded-full bg-gradient-to-br from-primary-600 to-primary-800 hover:from-primary-700 hover:to-primary-900 text-white shadow-lg hover:shadow-xl flex items-center justify-center transition-all duration-200 active:scale-95 ring-2 ring-white`}
+        className={`fixed right-4 ${bottomOffsetClass} sm:right-6 z-50 w-12 h-12 rounded-full bg-primary-700 hover:bg-primary-800 text-white shadow-popover flex items-center justify-center transition-colors ring-2 ring-white`}
       >
         {isOpen ? (
           <X className="w-5 h-5" />

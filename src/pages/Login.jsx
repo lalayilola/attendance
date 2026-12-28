@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { LogIn, Eye, EyeOff, AlertCircle } from 'lucide-react'
+import { Eye, EyeOff, ShieldCheck } from 'lucide-react'
+import { AlertBanner, Button, FormField, Input } from '../components/ui'
 
 export function Login() {
   const [email, setEmail] = useState('')
@@ -29,92 +30,104 @@ export function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-white flex items-center justify-center p-3 sm:p-4">
-      <div className="max-w-md w-full">
-        <div className="bg-white rounded-lg shadow-lg border border-gray-200 p-6 sm:p-8">
-          <div className="text-center mb-6 sm:mb-8">
-            <Link to="/login" className="inline-block group mb-3">
-              <img
-                src="/Municipality of Malimono Seal.png"
-                alt="Municipality of Malimono Seal"
-                className="w-20 h-20 sm:w-24 sm:h-24 mx-auto object-contain drop-shadow-md transition-transform group-hover:scale-105"
-              />
-            </Link>
-            <p className="text-xs font-bold text-primary-700 uppercase tracking-wider mb-1">
-              Municipality of Malimono
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Welcome Back</h1>
-            <p className="text-gray-600 text-xs sm:text-sm mt-1">Sign in to your attendance account</p>
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      {/* Subtle Civic Top Bar */}
+      <div className="h-[3px] w-full bg-primary-700 shrink-0" />
+
+      <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-md w-full animate-fade-in">
+          <div className="ui-card overflow-hidden">
+            {/* Institutional Brand Header */}
+            <div className="px-6 pt-7 pb-5 border-b border-slate-200 bg-slate-50/70 text-center">
+              <Link to="/login" className="inline-block mb-3">
+                <img
+                  src="/Municipality of Malimono Seal.png"
+                  alt="Municipality of Malimono Seal"
+                  className="w-16 h-16 sm:w-20 sm:h-20 mx-auto object-contain"
+                />
+              </Link>
+              <p className="text-[11px] font-semibold text-primary-700 uppercase tracking-wider">
+                Municipality of Malimono
+              </p>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight mt-0.5">
+                Attendance Monitoring System
+              </h1>
+              <p className="text-xs text-slate-500 mt-1">
+                Sign in with your municipal employee account
+              </p>
+            </div>
+
+            <div className="p-6 sm:p-7 space-y-5">
+              {error && (
+                <AlertBanner type="error" onDismiss={() => setError('')}>
+                  {error}
+                </AlertBanner>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <FormField label="Email Address" htmlFor="email" required>
+                  <Input
+                    id="email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    placeholder="name@malimono.gov.ph"
+                  />
+                </FormField>
+
+                <FormField label="Password" htmlFor="password" required>
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      className="pr-10"
+                      placeholder="Enter your password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </FormField>
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  disabled={loading}
+                  className="w-full"
+                >
+                  {loading ? (
+                    <>
+                      <span className="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+                      Signing In...
+                    </>
+                  ) : (
+                    'Sign In'
+                  )}
+                </Button>
+              </form>
+
+              <p className="text-center text-xs text-slate-600 pt-1">
+                Don&apos;t have an account?{' '}
+                <Link to="/register" className="text-primary-700 hover:text-primary-800 font-semibold hover:underline">
+                  Register here
+                </Link>
+              </p>
+            </div>
           </div>
 
-          {error && (
-            <div className="mb-5 p-3.5 bg-rose-50 border border-rose-200 rounded-md flex items-start gap-2.5">
-              <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
-              <p className="text-xs sm:text-sm text-rose-700 font-medium">{error}</p>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
-            <div>
-              <label htmlFor="email" className="block text-xs font-semibold text-gray-700 mb-1.5">
-                Email Address
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors text-sm"
-                placeholder="you@example.com"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="password" className="block text-xs font-semibold text-gray-700 mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors pr-11 text-sm"
-                  placeholder="••••••••"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-primary-600 text-white py-2.5 px-4 rounded-md font-bold text-xs sm:text-sm hover:bg-primary-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-sm tracking-wide"
-            >
-              {loading ? (
-                <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
-                  SIGNING IN...
-                </>
-              ) : (
-                'SIGN IN'
-              )}
-            </button>
-          </form>
-
-          <p className="mt-6 text-center text-gray-600">
-            Don't have an account?{' '}
-            <Link to="/register" className="text-primary-600 hover:text-primary-700 font-medium">
-              Register here
-            </Link>
+          <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+            <ShieldCheck className="w-3.5 h-3.5 text-primary-600" />
+            Official Municipal Employee Portal · Surigao del Norte
           </p>
         </div>
       </div>

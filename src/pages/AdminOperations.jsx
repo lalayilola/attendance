@@ -325,41 +325,41 @@ export function AdminOperations() {
   return (
     <div className="space-y-4 sm:space-y-5 animate-fade-in">
       {/* Header */}
-      <div className="bg-gradient-to-r from-teal-600 to-emerald-700 rounded-lg px-4 py-3 sm:px-5 sm:py-3.5 text-white shadow-sm">
+      <div className="ui-card border-l-4 border-l-primary-700 px-4 py-3.5 sm:px-5 sm:py-4">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="min-w-0">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white/20 uppercase tracking-wider">
+            <span className="ui-badge bg-primary-50 border-primary-200 text-primary-700">
               <Shield size={11} /> Administrator Portal
             </span>
-            <h1 className="text-lg sm:text-xl lg:text-2xl font-bold tracking-tight leading-snug mt-1">
+            <h1 className="ui-page-title mt-1.5">
               Leaves, Holidays & Corrections
             </h1>
-            <p className="text-teal-100 text-xs mt-0.5">
+            <p className="ui-page-subtitle">
               Approve excused absences, declare non-working days, and review staff time corrections with a full audit trail
             </p>
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+            <div className="flex flex-wrap gap-1.5 mt-2.5">
+              <span className={`ui-badge tabular-nums ${
                 pendingLeaves.length > 0
-                  ? 'bg-amber-100 text-amber-800 border-amber-300'
-                  : 'bg-white/15 text-white border-white/25'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
               }`}>
                 {pendingLeaves.length} leave request{pendingLeaves.length !== 1 ? 's' : ''} pending
               </span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+              <span className={`ui-badge tabular-nums ${
                 pendingCorrections.length > 0
-                  ? 'bg-amber-100 text-amber-800 border-amber-300'
-                  : 'bg-white/15 text-white border-white/25'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
               }`}>
                 {pendingCorrections.length} correction{pendingCorrections.length !== 1 ? 's' : ''} pending
               </span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+              <span className={`ui-badge tabular-nums ${
                 pendingPins.length > 0
-                  ? 'bg-amber-100 text-amber-800 border-amber-300'
-                  : 'bg-white/15 text-white border-white/25'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
               }`}>
                 {pendingPins.length} scan PIN{pendingPins.length !== 1 ? 's' : ''} pending
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15 text-white border border-white/25">
+              <span className="ui-badge tabular-nums bg-slate-100 text-slate-600 border-slate-200">
                 {holidays.length} holiday{holidays.length !== 1 ? 's' : ''} declared
               </span>
             </div>
@@ -367,7 +367,7 @@ export function AdminOperations() {
           <button
             onClick={loadAll}
             disabled={loading}
-            className="self-start md:self-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-bold transition-colors disabled:opacity-50"
+            className="ui-btn ui-btn-secondary ui-btn-sm self-start md:self-auto"
             title="Reload data"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

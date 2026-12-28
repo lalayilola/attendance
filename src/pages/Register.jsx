@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { UserPlus, Eye, EyeOff, AlertCircle, CheckCircle, Building2, Briefcase } from 'lucide-react'
+import { Eye, EyeOff, Building2, Briefcase, ShieldCheck } from 'lucide-react'
+import { AlertBanner, Button, FormField, Input } from '../components/ui'
 
 export function Register() {
   const [fullName, setFullName] = useState('')
@@ -59,197 +60,199 @@ export function Register() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-white flex items-center justify-center p-3 sm:p-4">
-      <div className="max-w-md w-full">
-        <div className="bg-white rounded-lg shadow-lg border border-gray-200 p-6 sm:p-8">
-          <div className="text-center mb-6 sm:mb-8">
-            <Link to="/login" className="inline-block group mb-3">
-              <img
-                src="/Municipality of Malimono Seal.png"
-                alt="Municipality of Malimono Seal"
-                className="w-20 h-20 sm:w-24 sm:h-24 mx-auto object-contain drop-shadow-md transition-transform group-hover:scale-105"
-              />
-            </Link>
-            <p className="text-xs font-bold text-primary-700 uppercase tracking-wider mb-1">
-              Municipality of Malimono
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Create Account</h1>
-            <p className="text-gray-600 text-xs sm:text-sm mt-1">Register to get your QR code</p>
-          </div>
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      {/* Subtle Civic Top Bar */}
+      <div className="h-[3px] w-full bg-primary-700 shrink-0" />
 
-          {error && (
-            <div className="mb-5 p-3.5 bg-rose-50 border border-rose-200 rounded-md flex items-start gap-2.5">
-              <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
-              <p className="text-xs sm:text-sm text-rose-700 font-medium">{error}</p>
-            </div>
-          )}
-
-          {success && (
-            <div className="mb-5 p-3.5 bg-emerald-50 border border-emerald-200 rounded-md flex items-start gap-2.5">
-              <CheckCircle className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
-              <p className="text-xs sm:text-sm text-emerald-700 font-medium">
-                Account created successfully! It will be activated once an admin approves it. Redirecting to login...
+      <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-lg w-full animate-fade-in">
+          <div className="ui-card overflow-hidden">
+            {/* Institutional Brand Header */}
+            <div className="px-6 pt-6 pb-5 border-b border-slate-200 bg-slate-50/70 text-center">
+              <Link to="/login" className="inline-block mb-2.5">
+                <img
+                  src="/Municipality of Malimono Seal.png"
+                  alt="Municipality of Malimono Seal"
+                  className="w-16 h-16 object-contain mx-auto"
+                />
+              </Link>
+              <p className="text-[11px] font-semibold text-primary-700 uppercase tracking-wider">
+                Municipality of Malimono
+              </p>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight mt-0.5">
+                Employee Registration
+              </h1>
+              <p className="text-xs text-slate-500 mt-1">
+                Create an account to receive your attendance QR code
               </p>
             </div>
-          )}
 
-          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
-            <div>
-              <label htmlFor="fullName" className="block text-xs font-semibold text-gray-700 mb-1.5">
-                Full Name
-              </label>
-              <input
-                id="fullName"
-                type="text"
-                autoCapitalize="words"
-                value={fullName}
-                onChange={(e) => setFullName(capitalizeWords(e.target.value))}
-                required
-                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors text-sm"
-                placeholder="e.g. Clifford Epis"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-                Sex / Gender
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                {['Male', 'Female'].map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setGender(option)}
-                    className={`py-2.5 px-3 rounded-md border text-sm font-semibold transition-all ${
-                      gender === option
-                        ? 'bg-primary-50 border-primary-600 text-primary-700 ring-2 ring-primary-500/20'
-                        : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
-                    }`}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-              <div>
-                <label htmlFor="department" className="block text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
-                  <Building2 size={13} className="text-gray-500" /> Department / Office
-                </label>
-                <input
-                  id="department"
-                  type="text"
-                  autoCapitalize="words"
-                  value={department}
-                  onChange={(e) => setDepartment(capitalizeWords(e.target.value))}
-                  required
-                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors text-sm"
-                  placeholder="e.g. Treasury Office, RHU..."
-                />
-              </div>
-
-              <div>
-                <label htmlFor="position" className="block text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
-                  <Briefcase size={13} className="text-gray-500" /> Position / Designation
-                </label>
-                <input
-                  id="position"
-                  type="text"
-                  autoCapitalize="words"
-                  value={position}
-                  onChange={(e) => setPosition(capitalizeWords(e.target.value))}
-                  required
-                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors text-sm"
-                  placeholder="e.g. Administrative Officer..."
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="email" className="block text-xs font-semibold text-gray-700 mb-1.5">
-                Email Address
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors text-sm"
-                placeholder="you@example.com"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="password" className="block text-xs font-semibold text-gray-700 mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors pr-11 text-sm"
-                  placeholder="••••••••"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="confirmPassword" className="block text-xs font-semibold text-gray-700 mb-1.5">
-                Confirm Password
-              </label>
-              <div className="relative">
-                <input
-                  id="confirmPassword"
-                  type={showConfirmPassword ? 'text' : 'password'}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-colors pr-11 text-sm"
-                  placeholder="••••••••"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-primary-600 text-white py-2.5 px-4 rounded-md font-bold text-xs sm:text-sm hover:bg-primary-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-sm tracking-wide"
-            >
-              {loading ? (
-                <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
-                  CREATING ACCOUNT...
-                </>
-              ) : (
-                'CREATE ACCOUNT'
+            <div className="p-6 sm:p-7 space-y-4">
+              {error && (
+                <AlertBanner type="error" onDismiss={() => setError('')}>
+                  {error}
+                </AlertBanner>
               )}
-            </button>
-          </form>
 
-          <p className="mt-5 text-center text-xs text-gray-600">
-            Already have an account?{' '}
-            <Link to="/login" className="text-primary-600 hover:text-primary-700 font-bold hover:underline">
-              Sign in here
-            </Link>
+              {success && (
+                <AlertBanner type="success">
+                  Account created successfully! It will be activated once an administrator approves it. Redirecting to login...
+                </AlertBanner>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <FormField label="Full Name" htmlFor="fullName" required>
+                  <Input
+                    id="fullName"
+                    type="text"
+                    autoCapitalize="words"
+                    value={fullName}
+                    onChange={(e) => setFullName(capitalizeWords(e.target.value))}
+                    required
+                    placeholder="e.g. Juan Dela Cruz"
+                  />
+                </FormField>
+
+                <FormField label="Sex / Gender" required>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {['Male', 'Female'].map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => setGender(option)}
+                        className={`py-2 px-3 rounded-control border text-xs sm:text-sm font-semibold transition-colors ${
+                          gender === option
+                            ? 'bg-primary-50 border-primary-600 text-primary-800'
+                            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+                </FormField>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <FormField label="Department / Office" htmlFor="department" required>
+                    <div className="relative">
+                      <Building2 size={14} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Input
+                        id="department"
+                        type="text"
+                        autoCapitalize="words"
+                        value={department}
+                        onChange={(e) => setDepartment(capitalizeWords(e.target.value))}
+                        required
+                        className="pl-9"
+                        placeholder="e.g. Treasury Office"
+                      />
+                    </div>
+                  </FormField>
+
+                  <FormField label="Position / Designation" htmlFor="position" required>
+                    <div className="relative">
+                      <Briefcase size={14} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Input
+                        id="position"
+                        type="text"
+                        autoCapitalize="words"
+                        value={position}
+                        onChange={(e) => setPosition(capitalizeWords(e.target.value))}
+                        required
+                        className="pl-9"
+                        placeholder="e.g. Administrative Officer"
+                      />
+                    </div>
+                  </FormField>
+                </div>
+
+                <FormField label="Email Address" htmlFor="email" required>
+                  <Input
+                    id="email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    placeholder="name@malimono.gov.ph"
+                  />
+                </FormField>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <FormField label="Password" htmlFor="password" required>
+                    <div className="relative">
+                      <Input
+                        id="password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required
+                        className="pr-10"
+                        placeholder="Min. 6 characters"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                  </FormField>
+
+                  <FormField label="Confirm Password" htmlFor="confirmPassword" required>
+                    <div className="relative">
+                      <Input
+                        id="confirmPassword"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        required
+                        className="pr-10"
+                        placeholder="Re-enter password"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                        aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                  </FormField>
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  disabled={loading}
+                  className="w-full"
+                >
+                  {loading ? (
+                    <>
+                      <span className="w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+                      Creating Account...
+                    </>
+                  ) : (
+                    'Create Account'
+                  )}
+                </Button>
+              </form>
+
+              <p className="text-center text-xs text-slate-600 pt-1">
+                Already have an account?{' '}
+                <Link to="/login" className="text-primary-700 hover:text-primary-800 font-semibold hover:underline">
+                  Sign in here
+                </Link>
+              </p>
+            </div>
+          </div>
+
+          <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+            <ShieldCheck className="w-3.5 h-3.5 text-primary-600" />
+            New accounts require administrator approval before scanning
           </p>
         </div>
       </div>

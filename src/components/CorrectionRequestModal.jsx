@@ -177,19 +177,37 @@ export function CorrectionRequestModal({ day, onClose }) {
     }
   }
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && onClose) onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
-      <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Request Attendance Correction"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && onClose) onClose()
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[1px] animate-fade-in"
+    >
+      <div className="bg-white rounded-panel shadow-modal border border-slate-200 w-full max-w-lg max-h-[90vh] overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-primary-600 rounded-t-xl">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-primary-800 bg-primary-700 rounded-t-panel">
           <div className="flex items-center gap-2 text-white">
             <FileEdit className="w-5 h-5" />
             <h2 className="text-base sm:text-lg font-bold tracking-tight">Request Attendance Correction</h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-md hover:bg-white/20 transition-colors text-white"
+            className="p-1.5 rounded-control hover:bg-white/15 transition-colors text-white"
             title="Close"
+            aria-label="Close correction request dialog"
           >
             <X className="w-5 h-5" />
           </button>
@@ -221,8 +239,8 @@ export function CorrectionRequestModal({ day, onClose }) {
                 <p className="text-xs font-bold text-gray-700 mb-2 uppercase tracking-wide flex items-center gap-1.5">
                   {SESSION_LABELS[row.session] || row.session}
                   {row.isNewSession && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold text-teal-800 bg-teal-100 border border-teal-300">
-                      <PlusCircle className="w-2.5 h-2.5" /> NO SCAN — WILL BE CREATED
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-control text-[10px] font-semibold text-teal-800 bg-teal-50 border border-teal-200">
+                      <PlusCircle className="w-2.5 h-2.5" /> No scan — will be created
                     </span>
                   )}
                 </p>

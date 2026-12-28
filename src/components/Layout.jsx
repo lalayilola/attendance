@@ -6,8 +6,6 @@ import {
   History, 
   User, 
   LogOut, 
-  Clock, 
-  CheckCircle, 
   Users, 
   Hourglass,
   Shield,
@@ -16,7 +14,9 @@ import {
   CloudUpload,
   CalendarClock,
   Bell,
-  CheckCheck
+  CheckCheck,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
@@ -30,6 +30,7 @@ import {
   notificationTimeLabel
 } from '../utils/notifications'
 import { AIAssistant } from './AIAssistant'
+import { StatusBadge, Button } from './ui'
 
 export function Layout({ children }) {
   const { profile, signOut } = useAuth()
@@ -51,6 +52,7 @@ export function Layout({ children }) {
   const [unreadNotifs, setUnreadNotifs] = useState(0)
   const [notifPanelOpen, setNotifPanelOpen] = useState(false)
   const [notifLoading, setNotifLoading] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [navViewMode, setNavViewMode] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'mobile' : 'website'
   )
@@ -157,6 +159,15 @@ export function Layout({ children }) {
     }
   }, [profile])
 
+  useEffect(() => {
+    if (!notifPanelOpen) return
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setNotifPanelOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [notifPanelOpen])
+
   const toggleNotifPanel = async () => {
     const nextOpen = !notifPanelOpen
     setNotifPanelOpen(nextOpen)
@@ -241,41 +252,113 @@ export function Layout({ children }) {
         { path: '/profile', icon: User, label: 'Profile' },
       ]
 
-  return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      {/* Top Header Bar across all devices */}
-      <header className="sticky top-0 z-30 bg-white border-b border-gray-200 shadow-sm">
-        <div className={`${navViewMode === 'website' ? 'w-full px-3 sm:px-4 py-2.5' : 'max-w-6xl mx-auto px-4 sm:px-6 py-3'} flex items-center justify-between gap-4`}>
-          {/* Logo / Municipality Branding */}
-          <Link to="/dashboard" className="flex items-center gap-3 group">
-            <img
-              src="/Municipality of Malimono Seal.png"
-              alt="Municipality of Malimono Seal"
-              className="w-10 h-10 sm:w-11 sm:h-11 object-contain drop-shadow-sm transition-transform group-hover:scale-105"
-            />
-            <div>
-              <h1 className="text-base sm:text-lg font-black text-gray-900 leading-tight tracking-tight group-hover:text-primary-700 transition-colors">
-                Municipality of Malimono
-              </h1>
-              <p className="text-[11px] sm:text-xs font-semibold text-primary-700">
-                Attendance Monitoring System
-              </p>
-            </div>
-          </Link>
+  const workSchedule = normalizeSchedule(profile?.work_schedule)
 
-          {/* User Quick Info & Sign Out */}
-          <div className="flex items-center gap-2 sm:gap-4">
-            {/* Notifications bell + dropdown */}
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-clip">
+      {/* Subtle Civic Accent Rule */}
+      <div className="h-[3px] w-full bg-primary-700 shrink-0" />
+
+      {/* Global Top Header Bar */}
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-panel">
+        <div className={`${navViewMode === 'website' ? 'w-full px-3 sm:px-5' : 'max-w-6xl mx-auto px-4 sm:px-6'} h-16 flex items-center justify-between gap-4`}>
+          {/* Left: Sidebar toggle (desktop) + Municipal Seal & Title */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            {navViewMode === 'website' && (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((prev) => !prev)}
+                className="hidden sm:inline-flex p-2 rounded-control border border-transparent text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors shrink-0"
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-expanded={!sidebarCollapsed}
+              >
+                {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+              </button>
+            )}
+
+            <Link to="/dashboard" className="flex items-center gap-2.5 sm:gap-3 group min-w-0">
+              <img
+                src="/Municipality of Malimono Seal.png"
+                alt="Municipality of Malimono Seal"
+                className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0"
+              />
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight tracking-tight truncate group-hover:text-primary-700 transition-colors">
+                  Municipality of Malimono
+                </h1>
+                <p className="text-[11px] font-semibold text-primary-700 leading-tight truncate">
+                  Attendance Monitoring System
+                </p>
+              </div>
+            </Link>
+          </div>
+
+          {/* Right: Attendance Status Indicators, Notifications & Mobile Sign Out */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Today's shift status indicators / Admin Role Badge */}
+            {profile?.role === 'admin' ? (
+              <StatusBadge status="primary" icon={Shield} className="hidden sm:inline-flex px-2.5 py-1">
+                Administrator
+              </StatusBadge>
+            ) : (
+              <div className="hidden sm:flex items-center gap-1.5">
+                {workSchedule.morning.enabled && (
+                  <StatusBadge
+                    status={
+                      todayStatus.morningIn && todayStatus.morningOut
+                        ? 'completed'
+                        : todayStatus.morningIn
+                          ? 'warning'
+                          : 'neutral'
+                    }
+                  >
+                    AM: {todayStatus.morningIn ? (todayStatus.morningOut ? 'Done' : 'Timed In') : 'Pending'}
+                  </StatusBadge>
+                )}
+                {workSchedule.afternoon.enabled && (
+                  <StatusBadge
+                    status={
+                      todayStatus.afternoonIn && todayStatus.afternoonOut
+                        ? 'completed'
+                        : todayStatus.afternoonIn
+                          ? 'warning'
+                          : 'neutral'
+                    }
+                  >
+                    PM: {todayStatus.afternoonIn ? (todayStatus.afternoonOut ? 'Done' : 'Timed In') : 'Pending'}
+                  </StatusBadge>
+                )}
+                {workSchedule.night.enabled && (
+                  <StatusBadge
+                    status={
+                      todayStatus.nightIn && todayStatus.nightOut
+                        ? 'completed'
+                        : todayStatus.nightIn
+                          ? 'night'
+                          : 'neutral'
+                    }
+                  >
+                    Night: {todayStatus.nightIn ? (todayStatus.nightOut ? 'Done' : 'Timed In') : 'Pending'}
+                  </StatusBadge>
+                )}
+              </div>
+            )}
+
+            {/* Notifications Bell + Popover */}
             <div className="relative">
               <button
+                type="button"
                 onClick={toggleNotifPanel}
-                className="relative p-2 rounded-md border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 transition-colors shadow-sm"
+                className="relative p-2 rounded-control border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors"
                 title="Notifications"
                 aria-label="Notifications"
+                aria-haspopup="true"
+                aria-expanded={notifPanelOpen}
               >
-                <Bell size={16} className={unreadNotifs > 0 ? 'text-primary-600' : 'text-gray-600'} />
+                <Bell size={16} className={unreadNotifs > 0 ? 'text-primary-600' : 'text-slate-600'} />
                 {unreadNotifs > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center shadow">
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                     {unreadNotifs > 99 ? '99+' : unreadNotifs}
                   </span>
                 )}
@@ -287,52 +370,54 @@ export function Layout({ children }) {
                     className="fixed inset-0 z-30"
                     onClick={() => setNotifPanelOpen(false)}
                   />
-                  <div className="absolute right-0 top-full mt-2 w-[320px] max-w-[calc(100vw-1.5rem)] bg-white rounded-xl shadow-2xl border border-gray-200 z-40 overflow-hidden animate-fade-in">
-                    <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-gray-50">
-                      <p className="text-xs font-extrabold text-gray-800 uppercase tracking-wider">
+                  <div className="absolute right-0 top-full mt-2 w-[336px] max-w-[calc(100vw-1.5rem)] bg-white rounded-panel shadow-popover border border-slate-200 z-40 overflow-hidden animate-fade-in">
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50">
+                      <p className="text-xs font-semibold text-slate-800 uppercase tracking-wider">
                         Notifications
                       </p>
                       {unreadNotifs > 0 && (
                         <button
+                          type="button"
                           onClick={handleMarkAllRead}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-primary-700 bg-primary-50 border border-primary-200 hover:bg-primary-100 transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control text-[11px] font-semibold text-primary-700 bg-primary-50 border border-primary-200 hover:bg-primary-100 transition-colors"
                           title="Mark all as read"
                         >
-                          <CheckCheck size={11} /> Mark all read
+                          <CheckCheck size={12} /> Mark all read
                         </button>
                       )}
                     </div>
 
-                    <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
                       {notifLoading && notifications.length === 0 ? (
-                        <div className="p-4 space-y-2">
+                        <div className="p-4 space-y-2.5">
                           {[...Array(3)].map((_, i) => (
-                            <div key={i} className="h-10 bg-gray-100 rounded-md animate-pulse" />
+                            <div key={i} className="h-10 bg-slate-100 rounded-control animate-pulse" />
                           ))}
                         </div>
                       ) : notifications.length === 0 ? (
-                        <div className="p-6 text-center text-xs text-gray-500">
-                          <Bell size={20} className="mx-auto mb-2 text-gray-300" />
+                        <div className="p-8 text-center text-xs text-slate-500">
+                          <Bell size={20} className="mx-auto mb-2 text-slate-300" />
                           No notifications yet.
                         </div>
                       ) : notifications.map((notif) => (
                         <button
+                          type="button"
                           key={notif.id}
                           onClick={() => handleNotifClick(notif)}
-                          className={`w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors ${
-                            notif.read_at ? '' : 'bg-primary-50/60'
+                          className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors ${
+                            notif.read_at ? '' : 'bg-primary-50/50'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <p className={`text-xs leading-snug ${notif.read_at ? 'font-semibold text-gray-800' : 'font-extrabold text-gray-900'}`}>
+                            <p className={`text-xs leading-snug ${notif.read_at ? 'font-medium text-slate-800' : 'font-semibold text-slate-900'}`}>
                               {notif.title}
                             </p>
-                            <span className="text-[9px] font-semibold text-gray-400 whitespace-nowrap shrink-0">
+                            <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
                               {notificationTimeLabel(notif.created_at)}
                             </span>
                           </div>
                           {notif.message && (
-                            <p className="text-[11px] text-gray-600 leading-relaxed mt-1">{notif.message}</p>
+                            <p className="text-xs text-slate-600 leading-relaxed mt-1">{notif.message}</p>
                           )}
                           {!notif.read_at && (
                             <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary-600 mt-1.5" />
@@ -345,61 +430,18 @@ export function Layout({ children }) {
               )}
             </div>
 
-            {/* Today's status mini chips / Admin Badge */}
-            {profile?.role === 'admin' ? (
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-purple-50 border border-purple-200 text-purple-700 text-xs font-bold shadow-sm">
-                <Shield size={13} className="text-purple-600" /> Administrator
-              </span>
-            ) : (
-              <div className="hidden sm:flex items-center gap-1.5 text-xs">
-                {normalizeSchedule(profile?.work_schedule).morning.enabled && (
-                <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold ${
-                  todayStatus.morningIn && todayStatus.morningOut
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : todayStatus.morningIn
-                      ? 'bg-amber-50 border-amber-200 text-amber-800'
-                      : 'bg-gray-100 border-gray-200 text-gray-500'
-                }`}>
-                  AM: {todayStatus.morningIn ? (todayStatus.morningOut ? 'Done' : 'Timed In') : 'Pending'}
-                </span>
-                )}
-                {normalizeSchedule(profile?.work_schedule).afternoon.enabled && (
-                <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold ${
-                  todayStatus.afternoonIn && todayStatus.afternoonOut
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : todayStatus.afternoonIn
-                      ? 'bg-amber-50 border-amber-200 text-amber-800'
-                      : 'bg-gray-100 border-gray-200 text-gray-500'
-                }`}>
-                  PM: {todayStatus.afternoonIn ? (todayStatus.afternoonOut ? 'Done' : 'Timed In') : 'Pending'}
-                </span>
-                )}
-                {normalizeSchedule(profile?.work_schedule).night.enabled && (
-                <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-semibold ${
-                  todayStatus.nightIn && todayStatus.nightOut
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : todayStatus.nightIn
-                      ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
-                      : 'bg-gray-100 border-gray-200 text-gray-500'
-                }`}>
-                  Night: {todayStatus.nightIn ? (todayStatus.nightOut ? 'Done' : 'Timed In') : 'Pending'}
-                </span>
-                )}
-              </div>
-            )}
-
-            {/* Website / Mobile navigation switches automatically by device width */}
-
-            {/* Sign Out Button (mobile header only; sidebar footer holds it on website) */}
+            {/* Sign Out Button (mobile header only; sidebar footer holds it on desktop) */}
             {navViewMode === 'mobile' && (
-              <button
+              <Button
+                variant="danger-outline"
+                size="sm"
                 onClick={handleSignOut}
-                className="p-2 sm:px-3 sm:py-1.5 text-rose-600 hover:bg-rose-50 rounded-md border border-rose-200 hover:border-rose-300 font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm"
                 title="Sign Out"
+                className="px-2 sm:px-3"
               >
                 <LogOut size={15} />
                 <span className="hidden sm:inline">Sign Out</span>
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -407,21 +449,21 @@ export function Layout({ children }) {
 
       {/* Offline Mode / Auto-Sync Status Banner */}
       {(!isOnline || queuedCount > 0 || syncNotice) && (
-        <div className={`border-b px-4 py-2 text-xs font-semibold ${
+        <div className={`border-b px-4 py-2 text-xs font-medium ${
           syncNotice && isOnline && queuedCount === 0
             ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
             : !isOnline
               ? 'bg-amber-50 border-amber-200 text-amber-900'
-              : 'bg-blue-50 border-blue-200 text-blue-900'
+              : 'bg-primary-50 border-primary-200 text-primary-900'
         }`}>
           <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {!isOnline ? (
-                <WifiOff className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
               ) : syncing ? (
-                <RefreshCw className="w-4 h-4 text-blue-600 animate-spin flex-shrink-0" />
+                <RefreshCw className="w-4 h-4 text-primary-600 animate-spin shrink-0" />
               ) : (
-                <CloudUpload className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                <CloudUpload className="w-4 h-4 text-emerald-600 shrink-0" />
               )}
               <span>
                 {syncNotice && isOnline && queuedCount === 0
@@ -432,30 +474,36 @@ export function Layout({ children }) {
               </span>
             </div>
             {isOnline && queuedCount > 0 && (
-              <button
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={handleManualSync}
                 disabled={syncing}
-                className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold transition-colors disabled:opacity-50"
+                className="py-1 px-2.5 text-[11px]"
               >
                 <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
                 {syncing ? 'Syncing...' : 'Sync Now'}
-              </button>
+              </Button>
             )}
           </div>
         </div>
       )}
 
-      {/* Body Wrapper: Sidebar in Website Mode, Full-Width in Mobile Mode */}
+      {/* Body Wrapper: Sidebar on Website/Desktop, Full-Width on Mobile */}
       <div className="flex-1 flex w-full">
         {navViewMode === 'website' && (
           <aside
             aria-label="Sidebar Navigation"
-            className="w-16 sm:w-56 shrink-0 bg-white border-r border-gray-200 flex flex-col justify-between py-4 px-2 sm:px-3"
+            className={`${
+              sidebarCollapsed ? 'w-16 px-2' : 'w-16 sm:w-56 px-2 sm:px-3'
+            } shrink-0 bg-white border-r border-slate-200 flex flex-col justify-between py-4 transition-[width] duration-200 ease-out`}
           >
-            <div className="space-y-1.5 sticky top-20">
-              <p className="hidden sm:block px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                Navigation
-              </p>
+            <div className="space-y-1 sticky top-20">
+              {!sidebarCollapsed && (
+                <p className="hidden sm:block px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Navigation
+                </p>
+              )}
               {navItems.map((item) => {
                 const Icon = item.icon
                 const isActive = location.pathname === item.path
@@ -464,69 +512,94 @@ export function Layout({ children }) {
                     key={item.path}
                     to={item.path}
                     title={item.label}
-                    className={`flex items-center justify-center sm:justify-start gap-3 px-2 sm:px-3 py-2.5 rounded-lg text-sm transition-all duration-150 ${
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`relative flex items-center ${
+                      sidebarCollapsed ? 'justify-center px-2' : 'justify-center sm:justify-start px-2 sm:px-3'
+                    } gap-2.5 py-2.5 rounded-control text-sm transition-colors ${
                       isActive
-                        ? 'bg-primary-50 text-primary-700 font-bold border border-primary-200 shadow-sm'
-                        : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 font-medium border border-transparent'
+                        ? 'bg-primary-50 text-primary-800 font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium'
                     }`}
                   >
-                    <Icon size={18} className={isActive ? 'text-primary-600 shrink-0' : 'shrink-0'} />
-                    <span className="hidden sm:inline truncate">{item.label}</span>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-primary-700"
+                      />
+                    )}
+                    <Icon size={18} className={`shrink-0 ${isActive ? 'text-primary-700' : 'text-slate-500'}`} />
+                    {!sidebarCollapsed && (
+                      <span className="hidden sm:inline truncate">{item.label}</span>
+                    )}
                   </Link>
                 )
               })}
             </div>
 
-            {/* Sidebar footer: profile shortcut + sign out (website mode) */}
-            <div className="sticky bottom-0 mt-auto bg-white pt-3 border-t border-gray-200 space-y-1.5 pb-1">
+            {/* Sidebar Footer: User Profile Shortcut + Sign Out */}
+            <div className="sticky bottom-0 mt-auto bg-white pt-3 border-t border-slate-200 space-y-1.5 pb-1">
               <Link
                 to="/profile"
                 title="View Profile"
-                className="flex items-center justify-center sm:justify-start gap-2.5 px-2 sm:px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 border border-transparent transition-all"
+                className={`flex items-center ${
+                  sidebarCollapsed ? 'justify-center px-1.5' : 'justify-center sm:justify-start px-2 sm:px-2.5'
+                } gap-2.5 py-2 rounded-control text-sm hover:bg-slate-100 transition-colors`}
               >
-                <div className="w-8 h-8 rounded-md bg-primary-100 flex items-center justify-center text-primary-700 font-bold overflow-hidden border border-primary-200 shrink-0">
+                <div className="w-8 h-8 rounded-control bg-primary-50 flex items-center justify-center text-primary-700 font-bold text-xs overflow-hidden border border-primary-200 shrink-0">
                   {profile?.profile_picture ? (
                     <img src={profile.profile_picture} alt="Profile" className="w-full h-full object-cover" />
                   ) : (
                     profile?.full_name ? profile.full_name[0].toUpperCase() : 'U'
                   )}
                 </div>
-                <div className="hidden sm:block text-left min-w-0">
-                  <p className="text-xs font-bold text-gray-900 leading-tight truncate max-w-[110px]">
-                    {profile?.full_name?.split(' ')[0] || 'Profile'}
-                  </p>
-                  <span className="text-[10px] font-semibold text-gray-500 uppercase">
-                    {profile?.role}
-                  </span>
-                </div>
+                {!sidebarCollapsed && (
+                  <div className="hidden sm:block text-left min-w-0">
+                    <p className="text-xs font-semibold text-slate-900 leading-tight truncate max-w-[125px]">
+                      {profile?.full_name || 'Profile'}
+                    </p>
+                    <p className="text-[11px] font-medium text-slate-500 capitalize">
+                      {profile?.role === 'admin' ? 'Administrator' : 'Employee'}
+                    </p>
+                  </div>
+                )}
               </Link>
 
               <button
+                type="button"
                 onClick={handleSignOut}
                 title="Sign Out"
-                className="w-full flex items-center justify-center sm:justify-start gap-2 px-2 sm:px-3 py-2 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 font-bold text-sm transition-colors"
+                className={`w-full flex items-center ${
+                  sidebarCollapsed ? 'justify-center px-2' : 'justify-center sm:justify-start px-2 sm:px-3'
+                } gap-2.5 py-2 rounded-control text-rose-700 hover:bg-rose-50 font-semibold text-xs sm:text-sm transition-colors`}
               >
-                <LogOut size={18} className="shrink-0" />
-                <span className="hidden sm:inline">Sign Out</span>
+                <LogOut size={17} className="shrink-0" />
+                {!sidebarCollapsed && <span className="hidden sm:inline">Sign Out</span>}
               </button>
             </div>
           </aside>
         )}
 
-        {/* Main Content Area */}
-        <main className={`flex-1 min-w-0 max-w-6xl w-full mx-auto p-3.5 sm:p-6 lg:p-8 ${navViewMode === 'mobile' ? 'pb-28 sm:pb-28' : 'pb-10'}`}>
+        {/* Main Content Area (expands smoothly when sidebar collapses) */}
+        <main className={`flex-1 min-w-0 w-full mx-auto p-4 sm:p-6 transition-[max-width] duration-200 ease-out ${
+          navViewMode === 'website'
+            ? (sidebarCollapsed ? 'max-w-[1440px] pb-10' : 'max-w-7xl pb-10')
+            : 'max-w-6xl pb-24'
+        }`}>
           {profile?.status === 'pending' && location.pathname !== '/profile' ? (
-            <div className="flex flex-col items-center justify-center py-20 px-4 text-center bg-white rounded-lg border border-gray-200 shadow-sm">
-              <div className="w-16 h-16 bg-amber-100 rounded-lg flex items-center justify-center mb-5">
-                <Hourglass className="w-8 h-8 text-amber-600" />
+            <div className="ui-card flex flex-col items-center justify-center py-16 px-4 text-center">
+              <div className="w-12 h-12 bg-amber-50 border border-amber-200 rounded-panel flex items-center justify-center mb-4">
+                <Hourglass className="w-6 h-6 text-amber-600" />
               </div>
-              <h2 className="text-xl font-bold text-gray-900 mb-2">Account Pending Approval</h2>
-              <p className="text-gray-600 text-sm max-w-md">
+              <h2 className="text-lg font-bold text-slate-900 mb-1.5">Account Pending Approval</h2>
+              <p className="text-slate-600 text-sm max-w-md leading-relaxed">
                 Your account has been registered and is awaiting approval from an administrator.
-                You'll be able to access attendance features once approved.
+                You will be able to access attendance features once approved.
               </p>
-              <p className="text-xs text-gray-500 mt-4">
-                You can still view and update your <Link to="/profile" className="text-primary-600 font-bold hover:underline">profile</Link>.
+              <p className="text-xs text-slate-500 mt-4">
+                You can still view and update your{' '}
+                <Link to="/profile" className="text-primary-700 font-semibold hover:underline">
+                  profile
+                </Link>.
               </p>
             </div>
           ) : (
@@ -539,10 +612,10 @@ export function Layout({ children }) {
       {navViewMode === 'mobile' && (
         <nav 
           aria-label="Bottom Navigation" 
-          className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
+          className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-2px_10px_rgba(15,23,42,0.05)]"
         >
-          <div className="max-w-2xl mx-auto px-2 sm:px-6">
-            <div className="flex items-center justify-around py-1.5 sm:py-2">
+          <div className="max-w-2xl mx-auto px-2">
+            <div className="flex items-center justify-around py-1.5">
               {navItems.map((item) => {
                 const Icon = item.icon
                 const isActive = location.pathname === item.path
@@ -550,24 +623,21 @@ export function Layout({ children }) {
                   <Link
                     key={item.path}
                     to={item.path}
-                    className={`
-                      flex-1 flex flex-col items-center justify-center py-1 sm:py-1.5 px-2 rounded-md transition-all duration-150 relative group
-                      ${isActive 
-                        ? 'text-primary-600 font-bold bg-primary-50/70' 
-                        : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100/70 font-medium'
-                      }
-                    `}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1.5 px-1.5 rounded-control transition-colors relative ${
+                      isActive
+                        ? 'text-primary-700 font-semibold'
+                        : 'text-slate-500 hover:text-slate-900 font-medium'
+                    }`}
                   >
-                    {/* Active Indicator Top Line */}
                     {isActive && (
-                      <span className="absolute -top-1.5 sm:-top-2 w-8 h-1 bg-primary-600 rounded-sm"></span>
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1.5 w-8 h-[3px] bg-primary-700 rounded-b"
+                      />
                     )}
-
-                    <Icon 
-                      size={20} 
-                      className={`transition-transform duration-150 ${isActive ? 'scale-110 text-primary-600' : 'group-hover:scale-105'}`} 
-                    />
-                    <span className="text-[11px] sm:text-xs tracking-tight mt-0.5">
+                    <Icon size={19} className={isActive ? 'text-primary-700' : 'text-slate-500'} />
+                    <span className="text-[11px] leading-tight mt-0.5 truncate max-w-full">
                       {item.label}
                     </span>
                   </Link>
@@ -582,10 +652,6 @@ export function Layout({ children }) {
       {profile && profile.status !== 'pending' && (
         <AIAssistant bottomOffsetClass={navViewMode === 'mobile' ? 'bottom-20' : 'bottom-5'} />
       )}
-
-      {/* Staff scan-PIN entry now lives inline on the Dashboard;
-          admin pending PINs live in Operations -> Scan PINs;
-          lifecycle events surface through the notifications bell. */}
     </div>
   )
 }

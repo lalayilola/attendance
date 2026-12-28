@@ -1,15 +1,27 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
-import { User, MapPin, Phone, Camera, Lock, Save, CheckCircle, AlertCircle, Building2, Briefcase } from 'lucide-react'
+import { User, MapPin, Phone, Camera, Lock, Save, RotateCcw, Building2, Briefcase, Shield } from 'lucide-react'
 import { LeaveRequestPanel } from '../components/LeaveRequestPanel'
+import {
+  PageHeader,
+  Card,
+  CardHeader,
+  CardBody,
+  CardFooter,
+  FormField,
+  Input,
+  Textarea,
+  Button,
+  AlertBanner,
+  StatusBadge,
+} from '../components/ui'
 
 export function Profile() {
   const { profile, user, refreshProfile } = useAuth()
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState({ type: '', text: '' })
-  
-  // Profile form state
+
   const [formData, setFormData] = useState({
     full_name: '',
     department: '',
@@ -18,14 +30,12 @@ export function Profile() {
     phone: '',
     profile_picture: ''
   })
-  
-  // Password change form state
+
   const [passwordData, setPasswordData] = useState({
     newPassword: '',
     confirmPassword: ''
   })
 
-  // Synchronize formData whenever profile changes/loads
   useEffect(() => {
     if (profile) {
       setFormData({
@@ -38,6 +48,19 @@ export function Profile() {
       })
     }
   }, [profile])
+
+  const handleResetProfile = () => {
+    if (!profile) return
+    setFormData({
+      full_name: profile.full_name || '',
+      department: profile.department || '',
+      position: profile.position || '',
+      address: profile.address || '',
+      phone: profile.phone || '',
+      profile_picture: profile.profile_picture || ''
+    })
+    setMessage({ type: '', text: '' })
+  }
 
   const handleProfileSubmit = async (e) => {
     e.preventDefault()
@@ -112,7 +135,6 @@ export function Profile() {
   }
 
   // Client-side image compression: converts to clean lightweight Data URL
-  // Eliminates dependency on unconfigured or paid storage buckets!
   const handleImageUpload = (e) => {
     const file = e.target.files[0]
     if (!file) return
@@ -146,10 +168,9 @@ export function Profile() {
         const ctx = canvas.getContext('2d')
         ctx.drawImage(img, 0, 0, width, height)
 
-        // Compress to JPEG with 85% quality (~20KB)
         const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85)
         setFormData(prev => ({ ...prev, profile_picture: compressedDataUrl }))
-        setMessage({ type: 'success', text: 'Photo selected! Click "SAVE CHANGES" below to apply it.' })
+        setMessage({ type: 'success', text: 'Photo selected! Click "Save Changes" below to apply it.' })
         setLoading(false)
       }
 
@@ -170,218 +191,232 @@ export function Profile() {
   }
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-fade-in max-w-4xl mx-auto">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Profile Settings</h1>
-        <p className="text-gray-600 text-sm mt-1">Manage your account information and preferences</p>
-      </div>
+    <div className="space-y-5 animate-fade-in max-w-4xl mx-auto">
+      <PageHeader
+        title="Profile Settings"
+        subtitle="Manage your personal details, office assignment, and account security"
+        actions={
+          <div className="flex items-center gap-2">
+            <StatusBadge status={profile?.role === 'admin' ? 'primary' : 'neutral'} icon={profile?.role === 'admin' ? Shield : User}>
+              {profile?.role === 'admin' ? 'Administrator' : 'Employee'}
+            </StatusBadge>
+            <StatusBadge status={profile?.status === 'approved' ? 'approved' : 'pending'}>
+              {profile?.status === 'approved' ? 'Approved' : 'Pending'}
+            </StatusBadge>
+          </div>
+        }
+      />
 
       {message.text && (
-        <div className={`flex items-center gap-2.5 p-3.5 rounded-md text-xs sm:text-sm font-semibold animate-slide-up ${
-          message.type === 'success' 
-            ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' 
-            : 'bg-rose-50 border border-rose-200 text-rose-800'
-        }`}>
-          {message.type === 'success' ? (
-            <CheckCircle className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-          ) : (
-            <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0" />
-          )}
-          <span>{message.text}</span>
-        </div>
+        <AlertBanner
+          type={message.type === 'success' ? 'success' : 'error'}
+          onDismiss={() => setMessage({ type: '', text: '' })}
+        >
+          {message.text}
+        </AlertBanner>
       )}
 
-      {/* Profile Information Section */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold text-gray-900 mb-5 sm:mb-6 flex items-center gap-2">
-          <User className="w-5 h-5 text-primary-600" />
-          Personal Information
-        </h2>
+      {/* Personal Information Section */}
+      <Card>
+        <form onSubmit={handleProfileSubmit}>
+          <CardHeader
+            title="Personal Information"
+            subtitle="Keep your employee directory details accurate and up to date"
+            icon={User}
+          />
+          <CardBody className="space-y-5">
+            {/* Profile Summary & Photo Upload */}
+            <div className="flex items-center gap-4 pb-5 border-b border-slate-200">
+              <div className="relative shrink-0">
+                {formData.profile_picture ? (
+                  <img
+                    src={formData.profile_picture}
+                    alt="Profile"
+                    className="w-20 h-20 rounded-panel object-cover border border-slate-200 shadow-panel"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-panel bg-primary-50 flex items-center justify-center border border-primary-200 text-primary-700 font-bold text-2xl">
+                    {formData.full_name ? formData.full_name[0].toUpperCase() : <User className="w-8 h-8" />}
+                  </div>
+                )}
+                <label
+                  className="absolute -bottom-1.5 -right-1.5 bg-primary-600 text-white p-1.5 rounded-control cursor-pointer hover:bg-primary-700 transition-colors border border-white shadow-panel"
+                  title="Upload Photo"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <div className="min-w-0">
+                <p className="text-base font-bold text-slate-900 truncate">
+                  {profile?.full_name || 'Employee'}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  {[profile?.position, profile?.department].filter(Boolean).join(' · ') || 'No office assignment set'}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Click the camera icon to change your profile photo
+                </p>
+              </div>
+            </div>
 
-        <form onSubmit={handleProfileSubmit} className="space-y-5">
-          {/* Profile Picture */}
-          <div className="flex items-center gap-5 sm:gap-6">
-            <div className="relative">
-              {formData.profile_picture ? (
-                <img
-                  src={formData.profile_picture}
-                  alt="Profile"
-                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-md object-cover border-2 border-gray-200 shadow-sm"
-                />
-              ) : (
-                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-md bg-gray-100 flex items-center justify-center border-2 border-gray-200 text-gray-400">
-                  <User className="w-10 h-10" />
+            <FormField label="Full Name" htmlFor="profile-name" required>
+              <Input
+                id="profile-name"
+                type="text"
+                value={formData.full_name}
+                onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
+                placeholder="e.g. Juan Dela Cruz"
+                required
+              />
+            </FormField>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <FormField label="Department / Office" htmlFor="profile-dept">
+                <div className="relative">
+                  <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="profile-dept"
+                    type="text"
+                    value={formData.department}
+                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                    className="pl-9"
+                    placeholder="e.g. Municipal Health Office, Treasury..."
+                  />
                 </div>
-              )}
-              <label 
-                className="absolute -bottom-1 -right-1 bg-primary-600 text-white p-2 rounded-md cursor-pointer hover:bg-primary-700 transition-colors shadow-md active:scale-95"
-                title="Upload Photo"
+              </FormField>
+
+              <FormField label="Position / Designation" htmlFor="profile-pos">
+                <div className="relative">
+                  <Briefcase className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="profile-pos"
+                    type="text"
+                    value={formData.position}
+                    onChange={(e) => setFormData({ ...formData, position: e.target.value })}
+                    className="pl-9"
+                    placeholder="e.g. Administrative Officer..."
+                  />
+                </div>
+              </FormField>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <FormField
+                label="Email Address"
+                htmlFor="profile-email"
+                hint="Linked to your login credentials (read-only)."
               >
-                <Camera className="w-4 h-4" />
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageUpload}
-                  className="hidden"
+                <Input
+                  id="profile-email"
+                  type="email"
+                  value={user?.email || profile?.email || ''}
+                  disabled
                 />
-              </label>
-            </div>
-            <div>
-              <p className="text-sm font-bold text-gray-800 mb-0.5">Profile Picture</p>
-              <p className="text-xs text-gray-500">Tap camera icon to select a photo from your device</p>
-            </div>
-          </div>
+              </FormField>
 
-          {/* Full Name */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-              Full Name
-            </label>
-            <input
-              type="text"
-              value={formData.full_name}
-              onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-              className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              placeholder="e.g. Juan Dela Cruz"
-              required
-            />
-          </div>
-
-          {/* Department & Position */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-gray-500" />
-                Department / Office
-              </label>
-              <input
-                type="text"
-                value={formData.department}
-                onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-                placeholder="e.g. Municipal Health Office, Treasury..."
-              />
+              <FormField label="Phone / Mobile Number" htmlFor="profile-phone">
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="profile-phone"
+                    type="tel"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="pl-9"
+                    placeholder="e.g. 0912 345 6789"
+                  />
+                </div>
+              </FormField>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5">
-                <Briefcase className="w-3.5 h-3.5 text-gray-500" />
-                Position / Designation
-              </label>
-              <input
-                type="text"
-                value={formData.position}
-                onChange={(e) => setFormData({ ...formData, position: e.target.value })}
-                className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-                placeholder="e.g. Administrative Officer..."
-              />
-            </div>
-          </div>
-
-          {/* Email (Read-only) */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-              Email Address
-            </label>
-            <input
-              type="email"
-              value={user?.email || profile?.email || ''}
-              disabled
-              className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md bg-gray-50 text-gray-500 cursor-not-allowed text-sm"
-            />
-            <p className="text-[11px] text-gray-400 mt-1">Email is linked to your login credentials</p>
-          </div>
-
-          {/* Address */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5" />
-              Address
-            </label>
-            <textarea
-              value={formData.address}
-              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-              rows={3}
-              className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              placeholder="Enter your residence / department address"
-            />
-          </div>
-
-          {/* Phone */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5">
-              <Phone className="w-3.5 h-3.5" />
-              Phone / Mobile Number
-            </label>
-            <input
-              type="tel"
-              value={formData.phone}
-              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-              className="w-full px-3.5 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              placeholder="e.g. 0912 345 6789"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex items-center justify-center gap-2 bg-primary-600 text-white px-5 py-2.5 rounded-md font-bold text-xs sm:text-sm hover:bg-primary-700 transition-colors disabled:opacity-50 tracking-wide shadow-sm cursor-pointer"
-          >
-            <Save className="w-4 h-4" />
-            {loading ? 'SAVING...' : 'SAVE CHANGES'}
-          </button>
+            <FormField label="Address" htmlFor="profile-address">
+              <div className="relative">
+                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+                <Textarea
+                  id="profile-address"
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  rows={2}
+                  className="pl-9"
+                  placeholder="Enter your residence or office address"
+                />
+              </div>
+            </FormField>
+          </CardBody>
+          <CardFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleResetProfile}
+              disabled={loading}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={loading}
+            >
+              <Save className="w-3.5 h-3.5" />
+              {loading ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </CardFooter>
         </form>
-      </div>
+      </Card>
 
       {/* Leaves & Holidays Section (staff accounts only) */}
       {profile?.role === 'user' && <LeaveRequestPanel />}
 
-      {/* Change Password Section */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold text-gray-900 mb-5 sm:mb-6 flex items-center gap-2">
-          <Lock className="w-5 h-5 text-primary-600" />
-          Change Password
-        </h2>
+      {/* Account Security / Change Password Section */}
+      <Card>
+        <form onSubmit={handlePasswordChange}>
+          <CardHeader
+            title="Account Security"
+            subtitle="Update your password regularly to keep your account protected"
+            icon={Lock}
+          />
+          <CardBody className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField label="New Password" htmlFor="new-password" required>
+              <Input
+                id="new-password"
+                type="password"
+                value={passwordData.newPassword}
+                onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
+                placeholder="Min. 6 characters"
+                required
+              />
+            </FormField>
 
-        <form onSubmit={handlePasswordChange} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-              New Password
-            </label>
-            <input
-              type="password"
-              value={passwordData.newPassword}
-              onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
-              className="w-full px-3.5 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              placeholder="Enter new password (min. 6 characters)"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-              Confirm New Password
-            </label>
-            <input
-              type="password"
-              value={passwordData.confirmPassword}
-              onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
-              className="w-full px-3.5 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              placeholder="Confirm new password"
-              required
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex items-center justify-center gap-2 bg-primary-600 text-white px-5 py-2.5 rounded-md font-bold text-xs sm:text-sm hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed tracking-wide shadow-sm cursor-pointer"
-          >
-            <Lock className="w-4 h-4" />
-            {loading ? 'CHANGING...' : 'CHANGE PASSWORD'}
-          </button>
+            <FormField label="Confirm New Password" htmlFor="confirm-password" required>
+              <Input
+                id="confirm-password"
+                type="password"
+                value={passwordData.confirmPassword}
+                onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
+                placeholder="Re-enter new password"
+                required
+              />
+            </FormField>
+          </CardBody>
+          <CardFooter>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={loading}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              {loading ? 'Updating...' : 'Change Password'}
+            </Button>
+          </CardFooter>
         </form>
-      </div>
+      </Card>
     </div>
   )
 }

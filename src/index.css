@@ -2,9 +2,173 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, sans-serif;
+@layer base {
+  html {
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    overflow-x: clip;
+    @apply bg-slate-50 text-slate-900 font-sans;
+  }
+
+  /* Consistent accessible focus treatment across the portal */
+  :focus-visible {
+    @apply outline-none ring-2 ring-primary-500/40 ring-offset-1;
+  }
+
+  /* Tabular numerals for clocks, timestamps, DTR tables, and KPI values */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Comfortable touch targets on phones and tablets */
+  @media (pointer: coarse) {
+    button,
+    a.ui-btn,
+    input[type="text"],
+    input[type="email"],
+    input[type="password"],
+    input[type="date"],
+    input[type="time"],
+    input[type="tel"],
+    select {
+      min-height: 40px;
+    }
+  }
+
+  /* Respect OS reduced-motion preferences */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* ---------------- Typography Hierarchy ---------------- */
+  .ui-page-title {
+    @apply text-xl sm:text-2xl font-bold text-slate-900 tracking-tight leading-snug;
+  }
+  .ui-page-subtitle {
+    @apply text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed;
+  }
+  .ui-section-title {
+    @apply text-sm sm:text-base font-semibold text-slate-900 tracking-tight;
+  }
+  .ui-card-title {
+    @apply text-sm font-semibold text-slate-900 leading-snug;
+  }
+  .ui-meta {
+    @apply text-xs text-slate-500 leading-snug;
+  }
+  .ui-label {
+    @apply block text-xs font-semibold text-slate-700 mb-1.5;
+  }
+
+  /* ---------------- Surfaces & Cards ---------------- */
+  .ui-card {
+    @apply bg-white border border-slate-200 rounded-panel shadow-panel;
+  }
+  .ui-card-header {
+    @apply px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3 rounded-t-panel;
+  }
+  .ui-card-body {
+    @apply p-4 sm:p-5;
+  }
+  .ui-card-footer {
+    @apply px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50/60 flex items-center justify-end gap-2 rounded-b-panel;
+  }
+
+  /* ---------------- Form Controls ---------------- */
+  .ui-input,
+  .ui-select,
+  .ui-textarea {
+    @apply w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-control
+           placeholder:text-slate-400 transition-colors
+           focus:outline-none focus:ring-2 focus:ring-primary-500/30 focus:border-primary-600
+           disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed;
+  }
+  .ui-input-sm,
+  .ui-select-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+  .ui-form-section {
+    @apply border border-slate-200 rounded-panel bg-slate-50/50 p-4 space-y-3;
+  }
+  .ui-form-section-title {
+    @apply text-xs font-semibold uppercase tracking-wider text-slate-600 pb-2 border-b border-slate-200;
+  }
+
+  /* ---------------- Buttons ---------------- */
+  .ui-btn {
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold
+           rounded-control border transition-colors whitespace-nowrap
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .ui-btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+  .ui-btn-lg {
+    @apply px-5 py-2.5 text-sm;
+  }
+  .ui-btn-primary {
+    @apply bg-primary-600 text-white border-primary-600 hover:bg-primary-700 hover:border-primary-700 shadow-panel;
+  }
+  .ui-btn-secondary {
+    @apply bg-white text-slate-700 border-slate-300 hover:bg-slate-50 hover:text-slate-900;
+  }
+  .ui-btn-subtle {
+    @apply bg-primary-50 text-primary-700 border-primary-200 hover:bg-primary-100;
+  }
+  .ui-btn-success {
+    @apply bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 hover:border-emerald-700 shadow-panel;
+  }
+  .ui-btn-danger {
+    @apply bg-rose-600 text-white border-rose-600 hover:bg-rose-700 hover:border-rose-700 shadow-panel;
+  }
+  .ui-btn-danger-outline {
+    @apply bg-white text-rose-700 border-rose-200 hover:bg-rose-50 hover:border-rose-300;
+  }
+  .ui-btn-ghost {
+    @apply bg-transparent text-slate-600 border-transparent hover:bg-slate-100 hover:text-slate-900;
+  }
+
+  /* ---------------- Data Tables ---------------- */
+  .ui-table-wrap {
+    @apply w-full overflow-x-auto border border-slate-200 rounded-panel bg-white;
+  }
+  .ui-table {
+    @apply w-full text-left border-collapse text-sm;
+  }
+  .ui-table thead {
+    @apply bg-slate-50 border-b border-slate-200;
+  }
+  .ui-table th {
+    @apply px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-600 whitespace-nowrap;
+  }
+  .ui-table tbody {
+    @apply divide-y divide-slate-100;
+  }
+  .ui-table td {
+    @apply px-3.5 py-2.5 text-xs sm:text-sm text-slate-700 align-middle;
+  }
+  .ui-table tbody tr {
+    @apply transition-colors hover:bg-slate-50/80;
+  }
+
+  /* ---------------- Status Badges ---------------- */
+  .ui-badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-control border text-[11px] font-semibold whitespace-nowrap;
+  }
 }
 
 @keyframes qrScanLaser {
@@ -25,4 +189,3 @@ body {
 .animate-scan-laser {
   animation: qrScanLaser 2.2s ease-in-out infinite;
 }
-

@@ -576,16 +576,16 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
   const isTimeInMode = mode === 'TIME IN'
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-[1px] animate-fade-in">
       <div 
-        className="relative w-full max-w-lg bg-white rounded-lg sm:rounded-xl shadow-2xl border border-gray-200 overflow-hidden flex flex-col max-h-[94vh]"
+        className="relative w-full max-w-lg bg-white rounded-panel shadow-modal border border-slate-200 overflow-hidden flex flex-col max-h-[94vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Bar */}
         <div className={`px-5 py-3.5 flex items-center justify-between text-white transition-colors duration-200 ${
           isTimeInMode 
-            ? 'bg-gradient-to-r from-emerald-600 to-green-600' 
-            : 'bg-gradient-to-r from-rose-600 to-red-600'
+            ? 'bg-emerald-700 border-b border-emerald-800' 
+            : 'bg-rose-700 border-b border-rose-800'
         }`}>
           <div className="flex items-center gap-3">
             <div className="p-2 bg-white/20 rounded-md backdrop-blur-sm">
@@ -808,7 +808,7 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
                 <button
                   onClick={requestLocation}
                   disabled={locationLoading}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-primary-600 hover:bg-primary-700 text-white rounded-md font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-primary-600 hover:bg-primary-700 text-white rounded-md font-bold text-xs sm:text-sm shadow-md transition-all disabled:opacity-50 cursor-pointer"
                 >
                   {locationLoading ? (
                     <>
@@ -877,7 +877,7 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
                       <div className="absolute bottom-3 right-3 flex items-center gap-2 z-10">
                         <button
                           onClick={toggleFacingMode}
-                          className="p-2 bg-black/70 hover:bg-black/90 text-white rounded-md backdrop-blur-md transition-transform active:scale-95 shadow-md border border-white/20"
+                          className="p-2 bg-black/70 hover:bg-black/90 text-white rounded-md backdrop-blur-md transition-transform shadow-md border border-white/20"
                           title="Flip camera (front / back)"
                         >
                           <SwitchCamera size={16} />

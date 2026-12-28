@@ -3,7 +3,6 @@ import {
   CalendarDays,
   Send,
   CheckCircle,
-  AlertCircle,
   Hourglass,
   XCircle,
   PlaneTakeoff
@@ -16,26 +15,39 @@ import {
   LEAVE_TYPE_LABELS,
   HOLIDAY_TYPE_LABELS
 } from '../utils/attendanceDays'
+import {
+  Card,
+  CardHeader,
+  CardBody,
+  FormField,
+  Input,
+  Select,
+  Textarea,
+  Button,
+  AlertBanner,
+  StatusBadge,
+  LoadingState,
+} from './ui'
 
-function StatusBadge({ status }) {
+function LeaveStatusBadge({ status }) {
   if (status === 'approved') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200">
-        <CheckCircle className="w-3 h-3" /> Approved
-      </span>
+      <StatusBadge status="approved" icon={CheckCircle}>
+        Approved
+      </StatusBadge>
     )
   }
   if (status === 'rejected') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-rose-800 bg-rose-50 border border-rose-200">
-        <XCircle className="w-3 h-3" /> Rejected
-      </span>
+      <StatusBadge status="rejected" icon={XCircle}>
+        Rejected
+      </StatusBadge>
     )
   }
   return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200">
-      <Hourglass className="w-3 h-3" /> Pending
-    </span>
+    <StatusBadge status="pending" icon={Hourglass}>
+      Pending
+    </StatusBadge>
   )
 }
 
@@ -126,133 +138,131 @@ export function LeaveRequestPanel() {
   }
 
   return (
-    <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-6">
-      <h2 className="text-lg sm:text-xl font-bold text-gray-900 mb-1.5 flex items-center gap-2">
-        <PlaneTakeoff className="w-5 h-5 text-primary-600" />
-        Leaves & Holidays
-      </h2>
-      <p className="text-xs sm:text-sm text-gray-500 mb-5">
-        File leave requests for admin approval. Approved leave days and declared holidays are automatically excluded from your absence count and shown on your calendar.
-      </p>
-
-      {message.text && (
-        <div className={`flex items-center gap-2.5 p-3 rounded-md text-xs sm:text-sm font-semibold mb-4 ${
-          message.type === 'success'
-            ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
-            : 'bg-rose-50 border border-rose-200 text-rose-800'
-        }`}>
-          {message.type === 'success'
-            ? <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-            : <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />}
-          <span>{message.text}</span>
-        </div>
-      )}
-
-      {/* File leave form */}
-      {profile?.status === 'approved' && (
-        <form onSubmit={handleSubmit} className="space-y-4 pb-5 mb-5 border-b border-gray-100">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Leave Type</label>
-              <select
-                value={form.leaveType}
-                onChange={(e) => setForm(prev => ({ ...prev, leaveType: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              >
-                {Object.entries(LEAVE_TYPE_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Start Date</label>
-              <input
-                type="date"
-                value={form.startDate}
-                onChange={(e) => setForm(prev => ({ ...prev, startDate: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">End Date</label>
-              <input
-                type="date"
-                value={form.endDate}
-                onChange={(e) => setForm(prev => ({ ...prev, endDate: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Reason</label>
-            <textarea
-              value={form.reason}
-              onChange={(e) => setForm(prev => ({ ...prev, reason: e.target.value }))}
-              rows={2}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-              placeholder="e.g. Medical check-up in Surigao City"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-2 bg-primary-600 text-white px-5 py-2.5 rounded-md font-bold text-xs sm:text-sm hover:bg-primary-700 transition-colors disabled:opacity-50 tracking-wide shadow-sm"
+    <Card>
+      <CardHeader
+        title="Leaves & Holidays"
+        subtitle="Approved leaves and declared holidays are excluded from absence counts"
+        icon={PlaneTakeoff}
+      />
+      <CardBody className="space-y-5">
+        {message.text && (
+          <AlertBanner
+            type={message.type === 'success' ? 'success' : 'error'}
+            onDismiss={() => setMessage({ type: '', text: '' })}
           >
-            <Send className="w-4 h-4" />
-            {submitting ? 'SUBMITTING...' : 'SUBMIT LEAVE REQUEST'}
-          </button>
-        </form>
-      )}
-
-      {/* My leave requests */}
-      <div className="mb-5">
-        <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">My Leave Requests</p>
-        {loading ? (
-          <div className="h-14 bg-gray-100 rounded-md animate-pulse" />
-        ) : leaves.length === 0 ? (
-          <p className="text-xs text-gray-500">No leave requests filed yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {leaves.slice(0, 6).map((leave) => (
-              <div key={leave.id} className="flex items-center justify-between gap-3 border border-gray-200 rounded-md px-3 py-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-gray-900">
-                    {LEAVE_TYPE_LABELS[leave.leave_type] || 'Leave'}
-                    <span className="text-gray-500 font-medium"> · {String(leave.start_date).slice(0, 10)} → {String(leave.end_date).slice(0, 10)}</span>
-                  </p>
-                  {leave.reason && (
-                    <p className="text-[11px] text-gray-500 truncate">{leave.reason}</p>
-                  )}
-                </div>
-                <StatusBadge status={leave.status} />
-              </div>
-            ))}
-          </div>
+            {message.text}
+          </AlertBanner>
         )}
-      </div>
 
-      {/* Upcoming holidays */}
-      <div>
-        <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-          <CalendarDays className="w-3.5 h-3.5 text-primary-600" /> Upcoming Holidays
-        </p>
-        {upcomingHolidays.length === 0 ? (
-          <p className="text-xs text-gray-500">
-            No upcoming holidays declared yet{holidays.length === 0 ? ' (an admin can add them under Leaves, Holidays & Corrections)' : ''}.
+        {/* File leave form */}
+        {profile?.status === 'approved' && (
+          <form onSubmit={handleSubmit} className="space-y-4 pb-5 border-b border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <FormField label="Leave Type" htmlFor="leave-type">
+                <Select
+                  id="leave-type"
+                  value={form.leaveType}
+                  onChange={(e) => setForm(prev => ({ ...prev, leaveType: e.target.value }))}
+                >
+                  {Object.entries(LEAVE_TYPE_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </Select>
+              </FormField>
+
+              <FormField label="Start Date" htmlFor="leave-start" required>
+                <Input
+                  id="leave-start"
+                  type="date"
+                  value={form.startDate}
+                  onChange={(e) => setForm(prev => ({ ...prev, startDate: e.target.value }))}
+                />
+              </FormField>
+
+              <FormField label="End Date" htmlFor="leave-end" required>
+                <Input
+                  id="leave-end"
+                  type="date"
+                  value={form.endDate}
+                  onChange={(e) => setForm(prev => ({ ...prev, endDate: e.target.value }))}
+                />
+              </FormField>
+            </div>
+
+            <FormField label="Reason" htmlFor="leave-reason" required>
+              <Textarea
+                id="leave-reason"
+                value={form.reason}
+                onChange={(e) => setForm(prev => ({ ...prev, reason: e.target.value }))}
+                rows={2}
+                placeholder="e.g. Medical check-up in Surigao City"
+              />
+            </FormField>
+
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" disabled={submitting}>
+                <Send className="w-3.5 h-3.5" />
+                {submitting ? 'Submitting...' : 'Submit Leave Request'}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {/* My leave requests */}
+        <div>
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2.5">
+            My Leave Requests
           </p>
-        ) : (
-          <div className="space-y-1.5">
-            {upcomingHolidays.map((h) => (
-              <div key={h.id} className="flex items-center justify-between gap-3 text-xs">
-                <span className="font-semibold text-gray-900 truncate">{h.name}</span>
-                <span className="text-gray-500 font-medium whitespace-nowrap">
-                  {String(h.holiday_date).slice(0, 10)} · {HOLIDAY_TYPE_LABELS[h.holiday_type] || h.holiday_type}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+          {loading ? (
+            <LoadingState message="Loading leave requests..." />
+          ) : leaves.length === 0 ? (
+            <p className="text-xs text-slate-500">No leave requests filed yet.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-control overflow-hidden">
+              {leaves.slice(0, 6).map((leave) => (
+                <div key={leave.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-slate-900">
+                      {LEAVE_TYPE_LABELS[leave.leave_type] || 'Leave'}
+                      <span className="text-slate-500 font-normal tabular-nums">
+                        {' '}· {String(leave.start_date).slice(0, 10)} → {String(leave.end_date).slice(0, 10)}
+                      </span>
+                    </p>
+                    {leave.reason && (
+                      <p className="text-xs text-slate-500 truncate mt-0.5">{leave.reason}</p>
+                    )}
+                  </div>
+                  <LeaveStatusBadge status={leave.status} />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Upcoming holidays */}
+        <div>
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+            <CalendarDays className="w-3.5 h-3.5 text-primary-600" /> Upcoming Holidays
+          </p>
+          {upcomingHolidays.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              No upcoming holidays declared yet
+              {holidays.length === 0 ? ' (an admin can add them under Operations → Holidays)' : ''}.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-control overflow-hidden">
+              {upcomingHolidays.map((h) => (
+                <div key={h.id} className="flex items-center justify-between gap-3 px-3.5 py-2 bg-white text-xs">
+                  <span className="font-semibold text-slate-900 truncate">{h.name}</span>
+                  <span className="text-slate-500 font-medium whitespace-nowrap tabular-nums">
+                    {String(h.holiday_date).slice(0, 10)} · {HOLIDAY_TYPE_LABELS[h.holiday_type] || h.holiday_type}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </CardBody>
+    </Card>
   )
 }

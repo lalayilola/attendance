@@ -8,8 +8,7 @@ export function LiveClock() {
   useEffect(() => {
     const updateTime = () => {
       const now = new Date()
-      
-      // Format time in HH:MM:SS AM/PM
+
       const timeString = now.toLocaleTimeString('en-US', {
         hour: '2-digit',
         minute: '2-digit',
@@ -17,8 +16,7 @@ export function LiveClock() {
         hour12: true,
         timeZone: 'Asia/Manila'
       })
-      
-      // Format date
+
       const dateString = now.toLocaleDateString('en-US', {
         weekday: 'long',
         year: 'numeric',
@@ -26,7 +24,7 @@ export function LiveClock() {
         day: 'numeric',
         timeZone: 'Asia/Manila'
       })
-      
+
       setTime(timeString)
       setDate(dateString)
     }
@@ -38,19 +36,19 @@ export function LiveClock() {
   }, [])
 
   return (
-    <div className="bg-gradient-to-br from-primary-50 to-primary-100 rounded-md shadow-sm border border-primary-200 px-3.5 py-2 sm:px-4 sm:py-2.5 lg:min-w-[235px]">
-      <div className="flex items-center justify-between lg:justify-start gap-2 mb-0.5">
-        <span className="inline-flex items-center gap-1.5 text-gray-700 font-semibold text-[11px] sm:text-xs">
-          <Calendar className="w-3.5 h-3.5 text-primary-600 flex-shrink-0" />
-          {date}
+    <div className="bg-slate-50 border border-slate-200 rounded-control px-3.5 py-2.5 sm:px-4 sm:min-w-[240px] shrink-0">
+      <div className="flex items-center gap-1.5 text-slate-600 text-xs font-medium">
+        <Calendar className="w-3.5 h-3.5 text-primary-600 shrink-0" />
+        <span className="truncate">{date}</span>
+      </div>
+      <div className="flex items-center gap-2 mt-1">
+        <Clock className="w-4 h-4 text-primary-700 shrink-0" />
+        <span className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight tabular-nums leading-none">
+          {time}
         </span>
       </div>
-      <div className="flex items-center gap-2">
-        <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-primary-600 flex-shrink-0" />
-        <span className="text-lg sm:text-xl lg:text-2xl font-black text-primary-800 tracking-wide leading-tight">{time}</span>
-      </div>
-      <p className="text-primary-700 font-bold text-[10px] tracking-wide mt-0.5">
-        PHILIPPINE STANDARD TIME <span className="font-normal text-primary-600">• Asia/Manila</span>
+      <p className="text-[11px] font-medium text-slate-500 mt-1">
+        Philippine Standard Time · Asia/Manila
       </p>
     </div>
   )
