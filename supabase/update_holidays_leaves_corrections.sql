@@ -612,3 +612,71 @@ CREATE TRIGGER trg_profiles_notify_approved
   AFTER UPDATE ON public.profiles
   FOR EACH ROW WHEN (NEW.status = 'approved' AND OLD.status = 'pending')
   EXECUTE FUNCTION public.handle_profile_approved();
+
+-- ------------------------------------------------------------
+-- 10. Scan-PIN lifecycle notifications
+-- ------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.handle_pin_verification_inserted()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+  IF NEW.status = 'pending' THEN
+    INSERT INTO public.notifications (user_id, type, title, message, link)
+    VALUES (
+      NEW.user_id,
+      'pin_required',
+      'PIN Verification Required',
+      'A ' || NEW.action || ' scan is waiting for your 4-digit PIN. Open your Dashboard to enter it — attendance will be recorded using the exact scan time ('
+        || to_char(NEW.scanned_at AT TIME ZONE 'Asia/Manila', 'Mon DD, HH:MI AM')
+        || ').',
+      '/dashboard'
+    );
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_pending_pin_notify_insert ON public.pending_pin_verifications;
+CREATE TRIGGER trg_pending_pin_notify_insert
+  AFTER INSERT ON public.pending_pin_verifications
+  FOR EACH ROW WHEN (NEW.status = 'pending')
+  EXECUTE FUNCTION public.handle_pin_verification_inserted();
+
+CREATE OR REPLACE FUNCTION public.handle_pin_verification_updated()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NEW.status = 'verified' THEN
+      INSERT INTO public.notifications (user_id, type, title, message, link)
+      VALUES (
+        NEW.user_id,
+        'pin_verified',
+        'Attendance Confirmed',
+        'Your ' || NEW.action || ' was verified with PIN and recorded using the exact scan time. Check your History for the entry.',
+        '/history'
+      );
+    ELSIF NEW.status = 'expired' THEN
+      INSERT INTO public.notifications (user_id, type, title, message, link)
+      VALUES (
+        NEW.user_id,
+        'pin_expired',
+        'PIN Verification Expired',
+        'The 4-digit PIN for your ' || NEW.action || ' scan expired or was dismissed by the admin. Please scan again to record attendance.',
+        '/dashboard'
+      );
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_pending_pin_notify_update ON public.pending_pin_verifications;
+CREATE TRIGGER trg_pending_pin_notify_update
+  AFTER UPDATE ON public.pending_pin_verifications
+  FOR EACH ROW WHEN (NEW.status IS DISTINCT FROM OLD.status)
+  EXECUTE FUNCTION public.handle_pin_verification_updated();

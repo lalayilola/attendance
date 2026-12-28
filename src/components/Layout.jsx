@@ -30,7 +30,6 @@ import {
   notificationTimeLabel
 } from '../utils/notifications'
 import { AIAssistant } from './AIAssistant'
-import { PinChallengePanel } from './PinChallengePanel'
 
 export function Layout({ children }) {
   const { profile, signOut } = useAuth()
@@ -584,8 +583,9 @@ export function Layout({ children }) {
         <AIAssistant bottomOffsetClass={navViewMode === 'mobile' ? 'bottom-20' : 'bottom-5'} />
       )}
 
-      {/* Admin Live PIN Notifications & Staff 4-Digit PIN Challenge Modal */}
-      {profile && profile.status === 'approved' && <PinChallengePanel />}
+      {/* Staff scan-PIN entry now lives inline on the Dashboard;
+          admin pending PINs live in Operations -> Scan PINs;
+          lifecycle events surface through the notifications bell. */}
     </div>
   )
 }

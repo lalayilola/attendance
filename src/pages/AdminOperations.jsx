@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -6,6 +6,7 @@ import {
   PlaneTakeoff,
   CalendarPlus,
   FileEdit,
+  KeyRound,
   CheckCircle,
   XCircle,
   Hourglass,
@@ -30,6 +31,7 @@ import { getManilaDateKey } from '../utils/scheduleUtils'
 const TABS = [
   { key: 'leaves', label: 'Leave Requests', icon: PlaneTakeoff },
   { key: 'corrections', label: 'Corrections', icon: FileEdit },
+  { key: 'pins', label: 'Scan PINs', icon: KeyRound },
   { key: 'holidays', label: 'Holidays', icon: CalendarPlus }
 ]
 
@@ -57,6 +59,7 @@ export function AdminOperations() {
   const [recordsById, setRecordsById] = useState({})
   const [nameById, setNameById] = useState({})
   const [confirmReq, setConfirmReq] = useState(null)
+  const [pendingPins, setPendingPins] = useState([])
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState({ type: '', text: '' })
 
@@ -132,6 +135,65 @@ export function AdminOperations() {
   useEffect(() => {
     if (isAdmin) loadAll()
   }, [isAdmin])
+
+  // ---------------- Live pending scan PINs ----------------
+  const fetchPendingPins = useCallback(async () => {
+    if (!isAdmin) return
+    try {
+      const { data, error } = await supabase
+        .from('pending_pin_verifications')
+        .select('id, user_id, user_name, department, action, pin_code, scanned_at, location_name, status')
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+        .limit(20)
+      if (!error) setPendingPins(data || [])
+    } catch {
+      // ignore transient errors
+    }
+  }, [isAdmin])
+
+  useEffect(() => {
+    if (!isAdmin) return
+    fetchPendingPins()
+    const timer = setInterval(fetchPendingPins, 4000)
+    const handlePinUpdated = () => fetchPendingPins()
+    window.addEventListener('pin-verification-updated', handlePinUpdated)
+    const channel = supabase
+      .channel('ops_pending_pins')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'pending_pin_verifications' },
+        () => fetchPendingPins()
+      )
+      .subscribe()
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('pin-verification-updated', handlePinUpdated)
+      supabase.removeChannel(channel)
+    }
+  }, [isAdmin, fetchPendingPins])
+
+  const handleDismissPin = (pin) => {
+    setConfirmReq({
+      title: 'Dismiss PIN Verification',
+      message: `Expire the pending ${pin.action} PIN (${pin.pin_code}) for ${pin.user_name || 'this staff member'}? Their Dashboard prompt will clear and they will be notified to scan again.`,
+      confirmLabel: 'Expire PIN',
+      tone: 'danger',
+      onConfirm: async () => {
+        const { error } = await supabase
+          .from('pending_pin_verifications')
+          .update({ status: 'expired' })
+          .eq('id', pin.id)
+        if (error) {
+          flash('Failed to dismiss PIN: ' + error.message, 'error')
+          return
+        }
+        setPendingPins(prev => prev.filter(p => p.id !== pin.id))
+        window.dispatchEvent(new CustomEvent('pin-verification-updated'))
+        flash('PIN expired — the staff member was notified to scan again.')
+      }
+    })
+  }
 
   const profileMap = useMemo(
     () => new Map(profiles.map(p => [p.id, p])),
@@ -308,6 +370,7 @@ export function AdminOperations() {
           const count =
             t.key === 'leaves' ? pendingLeaves.length
             : t.key === 'corrections' ? pendingCorrections.length
+            : t.key === 'pins' ? pendingPins.length
             : holidays.length
           return (
             <button
@@ -549,6 +612,52 @@ export function AdminOperations() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ============ SCAN PINS TAB ============ */}
+          {tab === 'pins' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-6">
+                <h2 className="text-base sm:text-lg font-bold text-gray-900 mb-1 flex items-center gap-2">
+                  <KeyRound className="w-4.5 h-4.5 text-amber-600" /> Pending Scan PIN Verifications
+                </h2>
+                <p className="text-xs text-gray-500 mb-4">
+                  Live 4-digit PINs generated while "4-Digit Scan PIN Verification" is ON. Tell the staff member their PIN — they enter it inline on their Dashboard and attendance is recorded at the exact scan time. This list refreshes automatically.
+                </p>
+                {pendingPins.length === 0 ? (
+                  <p className="text-xs text-gray-500">
+                    No pending PIN verifications right now{leaves.length === 0 && corrections.length === 0 ? ' — PINs appear here the moment a scan happens with the PIN toggle ON' : ''}.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {pendingPins.map((pin) => (
+                      <div key={pin.id} className="border border-amber-200 bg-amber-50/40 rounded-md p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-gray-900">{pin.user_name || 'Staff Member'}</p>
+                          <p className="text-[11px] text-gray-500">
+                            {pin.department || 'Staff'} • {pin.action} • Scanned {fmtDateTime(pin.scanned_at)}
+                            {pin.location_name ? ` • ${pin.location_name}` : ''}
+                          </p>
+                          <div className="mt-1.5 inline-flex items-center gap-2 bg-amber-100 border border-amber-300 rounded-md px-2.5 py-1">
+                            <span className="text-[10px] font-bold uppercase text-amber-800">4-Digit PIN:</span>
+                            <span className="text-base font-black tracking-[0.2em] text-amber-900 font-mono">
+                              {pin.pin_code}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleDismissPin(pin)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors shrink-0"
+                          title="Expire this PIN and notify the staff member"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> Dismiss PIN
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

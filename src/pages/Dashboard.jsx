@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { LiveClock } from '../components/LiveClock'
@@ -54,6 +54,13 @@ export function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [scannerMode, setScannerMode] = useState('TIME IN')
+
+  // Staff scan-PIN verification (inline, non-blocking)
+  const [myPinPending, setMyPinPending] = useState(null)
+  const [pinInput, setPinInput] = useState('')
+  const [pinVerifying, setPinVerifying] = useState(false)
+  const [pinError, setPinError] = useState('')
+  const [pinSuccess, setPinSuccess] = useState('')
   const [stats, setStats] = useState({
     totalHours: 0,
     presentDays: 0,
@@ -146,6 +153,89 @@ export function Dashboard() {
   const handleOpenScanner = (mode) => {
     setScannerMode(mode)
     setScannerOpen(true)
+  }
+
+  // ==========================================
+  // STAFF SCAN-PIN VERIFICATION (inline strip)
+  // ==========================================
+  const fetchMyPinPending = useCallback(async () => {
+    if (!profile || isAdmin || profile.status !== 'approved') return
+    try {
+      const { data, error } = await supabase.rpc('get_my_pending_pin_verifications')
+      if (error) return
+      const row = Array.isArray(data) ? data[0] : data
+      setMyPinPending(row || null)
+    } catch {
+      // ignore transient errors
+    }
+  }, [profile, isAdmin])
+
+  useEffect(() => {
+    if (!profile || isAdmin || profile.status !== 'approved') return
+    fetchMyPinPending()
+    const timer = setInterval(fetchMyPinPending, 5000)
+    const handlePinUpdated = () => {
+      fetchMyPinPending()
+      fetchUserAttendance()
+    }
+    window.addEventListener('pin-verification-updated', handlePinUpdated)
+    window.addEventListener('attendance-synced', handlePinUpdated)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('pin-verification-updated', handlePinUpdated)
+      window.removeEventListener('attendance-synced', handlePinUpdated)
+    }
+  }, [profile, isAdmin, fetchMyPinPending])
+
+  const pendingPinInfo = useMemo(() => {
+    if (!myPinPending) return null
+    const sched = normalizeSchedule(profile?.work_schedule)
+    const session = classifyRecordSession({ time_in: myPinPending.scanned_at }, sched)
+    const sessionLabel =
+      session === 'MORNING' ? 'Morning' : session === 'NIGHT' ? 'Night' : 'Afternoon'
+    const actionLabel = myPinPending.action === 'TIME OUT' ? 'Time Out' : 'Time In'
+    const scannedAt = myPinPending.scanned_at
+      ? new Date(myPinPending.scanned_at).toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+          timeZone: 'Asia/Manila'
+        })
+      : '--:--'
+    return { session, sessionLabel, actionLabel, scannedAt }
+  }, [myPinPending, profile])
+
+  const handleVerifyScanPin = async (e) => {
+    e.preventDefault()
+    const cleaned = pinInput.replace(/\D/g, '').slice(0, 4)
+    if (!myPinPending || cleaned.length !== 4) {
+      setPinError('Enter the 4-digit PIN given by the Admin.')
+      return
+    }
+    setPinVerifying(true)
+    setPinError('')
+    try {
+      const { data, error } = await supabase.rpc('verify_attendance_pin', {
+        p_verification_id: myPinPending.id,
+        p_pin_code: cleaned
+      })
+      if (error) throw error
+      if (data?.success) {
+        setMyPinPending(null)
+        setPinInput('')
+        setPinSuccess(
+          `${data.action} verified — recorded at your exact scan time (${pendingPinInfo?.scannedAt}).`
+        )
+        setTimeout(() => setPinSuccess(''), 6000)
+        window.dispatchEvent(new CustomEvent('attendance-synced', { detail: { syncedCount: 1, remaining: 0 } }))
+      } else {
+        setPinError(data?.error || 'Incorrect PIN. Ask the Admin and try again.')
+      }
+    } catch (err) {
+      setPinError(err?.message || 'Verification failed. Please try again.')
+    } finally {
+      setPinVerifying(false)
+    }
   }
 
   // ==========================================
@@ -481,7 +571,7 @@ export function Dashboard() {
                   4-Digit Scan PIN Verification
                 </p>
                 <p className="text-[11px] text-gray-500">
-                  When ON, scanning a QR notifies Admin with a 4-digit PIN that the staff must enter on their account (preserves exact scan time).
+                  When ON, scans generate a 4-digit PIN shown to you under Operations → Scan PINs; the staff enters it inline on their Dashboard (exact scan time preserved).
                 </p>
               </div>
             </div>
@@ -755,6 +845,60 @@ export function Dashboard() {
             TIME OUT
           </button>
         </div>
+
+        {/* Scan-PIN verification strip (sits right above the session times) */}
+        {!isAdmin && pinSuccess && (
+          <div className="mt-4 flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
+            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{pinSuccess}</span>
+          </div>
+        )}
+
+        {!isAdmin && myPinPending && pendingPinInfo && (
+          <form
+            onSubmit={handleVerifyScanPin}
+            className="mt-4 bg-amber-50 border-2 border-amber-300 rounded-lg px-3.5 py-3 space-y-2.5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-4 h-4 animate-pulse" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-gray-900 leading-snug">
+                    PIN code required to verify attendance — {pendingPinInfo.sessionLabel} {pendingPinInfo.actionLabel}
+                  </p>
+                  <p className="text-[11px] text-gray-600">
+                    Scanned at {pendingPinInfo.scannedAt}
+                    {myPinPending.location_name ? ` • ${myPinPending.location_name}` : ''} — enter the 4-digit PIN from the Admin to record it with this exact time.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="••••"
+                  aria-label="4-digit scan PIN"
+                  className="w-24 text-center text-lg font-black tracking-[0.35em] font-mono py-1.5 px-2 border-2 border-amber-300 rounded-md focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-200"
+                />
+                <button
+                  type="submit"
+                  disabled={pinVerifying || pinInput.length !== 4}
+                  className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-md font-bold text-xs transition-colors shadow-sm"
+                >
+                  {pinVerifying ? 'Verifying...' : 'Verify'}
+                </button>
+              </div>
+            </div>
+            {pinError && (
+              <p className="text-[11px] font-semibold text-rose-700">{pinError}</p>
+            )}
+          </form>
+        )}
 
         {/* Today's Assigned Shift Session Status */}
         <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
