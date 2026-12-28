@@ -623,6 +623,7 @@ SECURITY DEFINER
 AS $$
 BEGIN
   IF NEW.status = 'pending' THEN
+    -- Staff: prompt to enter the PIN inline on their Dashboard
     INSERT INTO public.notifications (user_id, type, title, message, link)
     VALUES (
       NEW.user_id,
@@ -632,6 +633,18 @@ BEGIN
         || to_char(NEW.scanned_at AT TIME ZONE 'Asia/Manila', 'Mon DD, HH:MI AM')
         || ').',
       '/dashboard'
+    );
+
+    -- Admins: actionable alert containing the PIN to relay to the staff member
+    PERFORM public.notify_admin_users(
+      'pin_request',
+      'New Scan PIN Pending',
+      COALESCE(NULLIF(TRIM(NEW.user_name), ''), 'A staff member')
+        || ' scanned ' || NEW.action || ' at '
+        || to_char(NEW.scanned_at AT TIME ZONE 'Asia/Manila', 'Mon DD, HH:MI AM')
+        || '. PIN: ' || NEW.pin_code
+        || ' — share it so they can verify on their Dashboard (Operations -> Scan PINs).',
+      '/admin-operations'
     );
   END IF;
   RETURN NEW;

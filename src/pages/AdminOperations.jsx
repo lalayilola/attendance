@@ -337,6 +337,32 @@ export function AdminOperations() {
             <p className="text-teal-100 text-xs mt-0.5">
               Approve excused absences, declare non-working days, and review staff time corrections with a full audit trail
             </p>
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                pendingLeaves.length > 0
+                  ? 'bg-amber-100 text-amber-800 border-amber-300'
+                  : 'bg-white/15 text-white border-white/25'
+              }`}>
+                {pendingLeaves.length} leave request{pendingLeaves.length !== 1 ? 's' : ''} pending
+              </span>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                pendingCorrections.length > 0
+                  ? 'bg-amber-100 text-amber-800 border-amber-300'
+                  : 'bg-white/15 text-white border-white/25'
+              }`}>
+                {pendingCorrections.length} correction{pendingCorrections.length !== 1 ? 's' : ''} pending
+              </span>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                pendingPins.length > 0
+                  ? 'bg-amber-100 text-amber-800 border-amber-300'
+                  : 'bg-white/15 text-white border-white/25'
+              }`}>
+                {pendingPins.length} scan PIN{pendingPins.length !== 1 ? 's' : ''} pending
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15 text-white border border-white/25">
+                {holidays.length} holiday{holidays.length !== 1 ? 's' : ''} declared
+              </span>
+            </div>
           </div>
           <button
             onClick={loadAll}

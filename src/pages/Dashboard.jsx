@@ -80,6 +80,7 @@ export function Dashboard() {
   const [todayStaffData, setTodayStaffData] = useState([])
   const [pinNotice, setPinNotice] = useState('')
   const [staffSearch, setStaffSearch] = useState('')
+  const [opsPending, setOpsPending] = useState({ leaves: 0, corrections: 0, pins: 0 })
 
   useEffect(() => {
     if (profile) {
@@ -139,6 +140,33 @@ export function Dashboard() {
       calculateUserStats(attendanceRecords)
     }
   }, [holidayMap, leaveDayMap])
+
+  // Pending workload indicators for the Operations quick action (admin)
+  const fetchOpsPendingCounts = useCallback(async () => {
+    try {
+      const countQuery = (table) =>
+        supabase.from(table).select('id', { count: 'exact', head: true }).eq('status', 'pending')
+      const [leaves, corrections, pins] = await Promise.all([
+        countQuery('leave_requests'),
+        countQuery('attendance_corrections'),
+        countQuery('pending_pin_verifications')
+      ])
+      setOpsPending({
+        leaves: leaves.count || 0,
+        corrections: corrections.count || 0,
+        pins: pins.count || 0
+      })
+    } catch (err) {
+      console.warn('Operations pending counts unavailable:', err?.message || err)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isAdmin) return
+    fetchOpsPendingCounts()
+    const timer = setInterval(fetchOpsPendingCounts, 15000)
+    return () => clearInterval(timer)
+  }, [isAdmin, fetchOpsPendingCounts])
 
   useEffect(() => {
     if (!profile) return
@@ -554,9 +582,15 @@ export function Dashboard() {
             <Link
               to="/admin-operations"
               className="flex items-center justify-center gap-2.5 bg-gradient-to-r from-teal-600 to-emerald-600 text-white py-3.5 px-4 rounded-md font-bold text-xs sm:text-sm hover:from-teal-700 hover:to-emerald-700 transition-all active:scale-[0.98] shadow-sm hover:shadow-md cursor-pointer tracking-wide text-center"
+              title={`Pending workload: ${opsPending.leaves} leave request(s), ${opsPending.corrections} correction(s), ${opsPending.pins} scan PIN(s)`}
             >
               <CalendarClock className="w-4 h-4 sm:w-5 sm:h-5" />
-              Leaves, Holidays & Corrections
+              <span>Leaves, Holidays & Corrections</span>
+              {(opsPending.leaves + opsPending.corrections + opsPending.pins) > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10px] font-extrabold shadow-sm">
+                  {opsPending.leaves + opsPending.corrections + opsPending.pins} pending
+                </span>
+              )}
             </Link>
           </div>
 
