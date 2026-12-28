@@ -14,14 +14,23 @@ import {
   WifiOff,
   RefreshCw,
   CloudUpload,
-  Monitor,
-  Smartphone
+  CalendarClock,
+  Bell,
+  CheckCheck
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { classifyRecordSession, normalizeSchedule } from '../utils/scheduleUtils'
 import { getOfflineQueue, refreshStaffCache, syncOfflineQueue } from '../utils/offlineSync'
+import {
+  fetchNotifications,
+  fetchUnreadNotificationCount,
+  markAllNotificationsRead,
+  markNotificationRead,
+  notificationTimeLabel
+} from '../utils/notifications'
 import { AIAssistant } from './AIAssistant'
+import { PinChallengePanel } from './PinChallengePanel'
 
 export function Layout({ children }) {
   const { profile, signOut } = useAuth()
@@ -39,10 +48,16 @@ export function Layout({ children }) {
   const [queuedCount, setQueuedCount] = useState(() => getOfflineQueue().length)
   const [syncing, setSyncing] = useState(false)
   const [syncNotice, setSyncNotice] = useState('')
+  const [notifications, setNotifications] = useState([])
+  const [unreadNotifs, setUnreadNotifs] = useState(0)
+  const [notifPanelOpen, setNotifPanelOpen] = useState(false)
+  const [notifLoading, setNotifLoading] = useState(false)
   const [navViewMode, setNavViewMode] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'mobile' : 'website'
   )
 
+  // Navigation layout follows the device automatically:
+  // small screens get the bottom bar, larger screens get the sidebar.
   useEffect(() => {
     if (typeof window === 'undefined') return
     localStorage.removeItem('malimono_nav_mode')
@@ -52,10 +67,6 @@ export function Layout({ children }) {
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
-
-  const toggleNavViewMode = () => {
-    setNavViewMode((prev) => (prev === 'website' ? 'mobile' : 'website'))
-  }
 
   useEffect(() => {
     if (profile && profile.role !== 'admin') {
@@ -116,6 +127,60 @@ export function Layout({ children }) {
     setSyncing(false)
   }
 
+  // -----------------------------------------
+  // Notifications feed (bell in the header)
+  // -----------------------------------------
+  const loadNotifications = async ({ withList = true } = {}) => {
+    try {
+      const unread = await fetchUnreadNotificationCount()
+      setUnreadNotifs(unread)
+      if (withList) {
+        setNotifLoading(true)
+        const list = await fetchNotifications()
+        setNotifications(list)
+      }
+    } catch (err) {
+      console.warn('Notification refresh skipped:', err?.message || err)
+    } finally {
+      setNotifLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!profile) return
+    loadNotifications({ withList: true })
+    const interval = setInterval(() => loadNotifications({ withList: false }), 30000)
+    const onFocus = () => loadNotifications({ withList: false })
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [profile])
+
+  const toggleNotifPanel = async () => {
+    const nextOpen = !notifPanelOpen
+    setNotifPanelOpen(nextOpen)
+    if (nextOpen) await loadNotifications({ withList: true })
+  }
+
+  const handleMarkAllRead = async () => {
+    setUnreadNotifs(0)
+    setNotifications(prev => prev.map(n => ({ ...n, read_at: n.read_at || new Date().toISOString() })))
+    const { error } = await markAllNotificationsRead()
+    if (error) console.warn('Mark-all-read failed:', error.message)
+  }
+
+  const handleNotifClick = async (notif) => {
+    if (!notif.read_at) {
+      setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, read_at: new Date().toISOString() } : n))
+      setUnreadNotifs(prev => Math.max(0, prev - 1))
+      await markNotificationRead(notif.id)
+    }
+    setNotifPanelOpen(false)
+    if (notif.link) navigate(notif.link)
+  }
+
   const fetchTodayStatus = async () => {
     try {
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
@@ -167,6 +232,7 @@ export function Layout({ children }) {
         { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
         { path: '/history', icon: History, label: 'Staff Logs' },
         { path: '/admin', icon: Users, label: 'Staff' },
+        { path: '/admin-operations', icon: CalendarClock, label: 'Operations' },
         { path: '/profile', icon: User, label: 'Profile' },
       ]
     : [
@@ -200,6 +266,86 @@ export function Layout({ children }) {
 
           {/* User Quick Info & Sign Out */}
           <div className="flex items-center gap-2 sm:gap-4">
+            {/* Notifications bell + dropdown */}
+            <div className="relative">
+              <button
+                onClick={toggleNotifPanel}
+                className="relative p-2 rounded-md border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 transition-colors shadow-sm"
+                title="Notifications"
+                aria-label="Notifications"
+              >
+                <Bell size={16} className={unreadNotifs > 0 ? 'text-primary-600' : 'text-gray-600'} />
+                {unreadNotifs > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center shadow">
+                    {unreadNotifs > 99 ? '99+' : unreadNotifs}
+                  </span>
+                )}
+              </button>
+
+              {notifPanelOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setNotifPanelOpen(false)}
+                  />
+                  <div className="absolute right-0 top-full mt-2 w-[320px] max-w-[calc(100vw-1.5rem)] bg-white rounded-xl shadow-2xl border border-gray-200 z-40 overflow-hidden animate-fade-in">
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 bg-gray-50">
+                      <p className="text-xs font-extrabold text-gray-800 uppercase tracking-wider">
+                        Notifications
+                      </p>
+                      {unreadNotifs > 0 && (
+                        <button
+                          onClick={handleMarkAllRead}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-primary-700 bg-primary-50 border border-primary-200 hover:bg-primary-100 transition-colors"
+                          title="Mark all as read"
+                        >
+                          <CheckCheck size={11} /> Mark all read
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                      {notifLoading && notifications.length === 0 ? (
+                        <div className="p-4 space-y-2">
+                          {[...Array(3)].map((_, i) => (
+                            <div key={i} className="h-10 bg-gray-100 rounded-md animate-pulse" />
+                          ))}
+                        </div>
+                      ) : notifications.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-gray-500">
+                          <Bell size={20} className="mx-auto mb-2 text-gray-300" />
+                          No notifications yet.
+                        </div>
+                      ) : notifications.map((notif) => (
+                        <button
+                          key={notif.id}
+                          onClick={() => handleNotifClick(notif)}
+                          className={`w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors ${
+                            notif.read_at ? '' : 'bg-primary-50/60'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className={`text-xs leading-snug ${notif.read_at ? 'font-semibold text-gray-800' : 'font-extrabold text-gray-900'}`}>
+                              {notif.title}
+                            </p>
+                            <span className="text-[9px] font-semibold text-gray-400 whitespace-nowrap shrink-0">
+                              {notificationTimeLabel(notif.created_at)}
+                            </span>
+                          </div>
+                          {notif.message && (
+                            <p className="text-[11px] text-gray-600 leading-relaxed mt-1">{notif.message}</p>
+                          )}
+                          {!notif.read_at && (
+                            <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary-600 mt-1.5" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
             {/* Today's status mini chips / Admin Badge */}
             {profile?.role === 'admin' ? (
               <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-purple-50 border border-purple-200 text-purple-700 text-xs font-bold shadow-sm">
@@ -243,57 +389,19 @@ export function Layout({ children }) {
               </div>
             )}
 
-            {/* Website / Mobile Navigation Mode Toggle */}
-            <button
-              onClick={toggleNavViewMode}
-              className="px-2.5 py-1.5 rounded-md border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors shadow-sm"
-              title={navViewMode === 'website' ? 'Switch to Mobile Mode (bottom navigation)' : 'Switch to Website Mode (sidebar navigation)'}
-            >
-              {navViewMode === 'website' ? (
-                <>
-                  <Monitor size={14} className="text-primary-600" />
-                  <span className="hidden sm:inline">Website</span>
-                </>
-              ) : (
-                <>
-                  <Smartphone size={14} className="text-primary-600" />
-                  <span className="hidden sm:inline">Mobile</span>
-                </>
-              )}
-            </button>
+            {/* Website / Mobile navigation switches automatically by device width */}
 
-            {/* Profile Avatar & Name */}
-            <Link 
-              to="/profile" 
-              className="flex items-center gap-2.5 p-1.5 rounded-md hover:bg-gray-100 transition-colors"
-              title="View Profile"
-            >
-              <div className="w-8 h-8 rounded-md bg-primary-100 flex items-center justify-center text-primary-700 font-bold overflow-hidden border border-primary-200">
-                {profile?.profile_picture ? (
-                  <img src={profile.profile_picture} alt="Profile" className="w-full h-full object-cover" />
-                ) : (
-                  profile?.full_name ? profile.full_name[0].toUpperCase() : 'U'
-                )}
-              </div>
-              <div className="hidden md:block text-left">
-                <p className="text-xs font-bold text-gray-900 leading-tight truncate max-w-[120px]">
-                  {profile?.full_name?.split(' ')[0]}
-                </p>
-                <span className="text-[10px] font-semibold text-gray-500 uppercase">
-                  {profile?.role}
-                </span>
-              </div>
-            </Link>
-
-            {/* Sign Out Button */}
-            <button
-              onClick={handleSignOut}
-              className="p-2 sm:px-3 sm:py-1.5 text-rose-600 hover:bg-rose-50 rounded-md border border-rose-200 hover:border-rose-300 font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm"
-              title="Sign Out"
-            >
-              <LogOut size={15} />
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
+            {/* Sign Out Button (mobile header only; sidebar footer holds it on website) */}
+            {navViewMode === 'mobile' && (
+              <button
+                onClick={handleSignOut}
+                className="p-2 sm:px-3 sm:py-1.5 text-rose-600 hover:bg-rose-50 rounded-md border border-rose-200 hover:border-rose-300 font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm"
+                title="Sign Out"
+              >
+                <LogOut size={15} />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -369,6 +477,40 @@ export function Layout({ children }) {
                 )
               })}
             </div>
+
+            {/* Sidebar footer: profile shortcut + sign out (website mode) */}
+            <div className="sticky bottom-0 mt-auto bg-white pt-3 border-t border-gray-200 space-y-1.5 pb-1">
+              <Link
+                to="/profile"
+                title="View Profile"
+                className="flex items-center justify-center sm:justify-start gap-2.5 px-2 sm:px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 border border-transparent transition-all"
+              >
+                <div className="w-8 h-8 rounded-md bg-primary-100 flex items-center justify-center text-primary-700 font-bold overflow-hidden border border-primary-200 shrink-0">
+                  {profile?.profile_picture ? (
+                    <img src={profile.profile_picture} alt="Profile" className="w-full h-full object-cover" />
+                  ) : (
+                    profile?.full_name ? profile.full_name[0].toUpperCase() : 'U'
+                  )}
+                </div>
+                <div className="hidden sm:block text-left min-w-0">
+                  <p className="text-xs font-bold text-gray-900 leading-tight truncate max-w-[110px]">
+                    {profile?.full_name?.split(' ')[0] || 'Profile'}
+                  </p>
+                  <span className="text-[10px] font-semibold text-gray-500 uppercase">
+                    {profile?.role}
+                  </span>
+                </div>
+              </Link>
+
+              <button
+                onClick={handleSignOut}
+                title="Sign Out"
+                className="w-full flex items-center justify-center sm:justify-start gap-2 px-2 sm:px-3 py-2 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 font-bold text-sm transition-colors"
+              >
+                <LogOut size={18} className="shrink-0" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            </div>
           </aside>
         )}
 
@@ -441,6 +583,9 @@ export function Layout({ children }) {
       {profile && profile.status !== 'pending' && (
         <AIAssistant bottomOffsetClass={navViewMode === 'mobile' ? 'bottom-20' : 'bottom-5'} />
       )}
+
+      {/* Admin Live PIN Notifications & Staff 4-Digit PIN Challenge Modal */}
+      {profile && profile.status === 'approved' && <PinChallengePanel />}
     </div>
   )
 }

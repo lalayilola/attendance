@@ -10,6 +10,9 @@ A fully functional attendance monitoring system built with React, Vite, Tailwind
 - **Live Clock**: Real-time clock displaying Asia/Manila timezone
 - **Role-Based Access**: User, Scanner, and Admin roles with appropriate permissions
 - **Attendance History**: View personal attendance records with pagination
+- **Holiday & Leave Awareness**: Admin-declared holidays (regular / special non-working / local) and admin-approved leave requests are excluded from absence counts and shown as distinct calendar markers
+- **Leave Requests**: Staff file leave requests (vacation, sick, official business, CTO, etc.) from their Profile page; admins approve or reject them
+- **Attendance Corrections**: Staff request fixes for wrong/missing punches from the History page; admin approval applies the change through an RPC that keeps an audit snapshot of the original values and flags the record as corrected
 - **Responsive Design**: Works on desktop and mobile devices
 - **Secure Database**: Row Level Security (RLS) policies and PostgreSQL RPC functions
 
@@ -38,6 +41,13 @@ Go to your Supabase project's SQL Editor and execute the following SQL files in 
 #### Database Setup
 
 Go to your Supabase project's SQL Editor and run the file `supabase/setup.sql`. It creates everything needed: the `profiles` and `attendance_records` tables, indexes, Row Level Security policies, and the `record_attendance` RPC function. The script is idempotent and safe to re-run.
+
+Run the additional migrations in this order after `setup.sql`:
+
+1. `supabase/update_for_hardware_scanner.sql` — hardware scanner / offline-sync support
+2. `supabase/add_location_tracking.sql` — GPS-tagged scan locations
+3. `supabase/update_schedule_and_offline.sql` — work schedules, scan PIN, geofencing, offline queue
+4. `supabase/update_holidays_leaves_corrections.sql` — holidays, leave requests, and attendance corrections
 
 ### 2. Environment Variables
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { LiveClock } from '../components/LiveClock'
 import { AttendanceCalendar } from '../components/AttendanceCalendar'
@@ -13,6 +13,12 @@ import {
   buildOfficialHoursLabel,
   isRecordLate
 } from '../utils/scheduleUtils'
+import {
+  fetchHolidays,
+  fetchLeaveRequests,
+  buildHolidayMap,
+  buildLeaveDayMap
+} from '../utils/attendanceDays'
 import { 
   Clock, 
   CheckCircle, 
@@ -31,15 +37,20 @@ import {
   Hourglass,
   Search,
   Calendar,
-  MapPin
+  CalendarClock,
+  MapPin,
+  KeyRound
 } from 'lucide-react'
 
 export function Dashboard() {
   const { profile } = useAuth()
   const isAdmin = profile?.role === 'admin'
+  const navigate = useNavigate()
 
   // User state
   const [attendanceRecords, setAttendanceRecords] = useState([])
+  const [holidayMap, setHolidayMap] = useState({})
+  const [leaveDayMap, setLeaveDayMap] = useState({})
   const [loading, setLoading] = useState(true)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [scannerMode, setScannerMode] = useState('TIME IN')
@@ -51,6 +62,8 @@ export function Dashboard() {
   })
 
   // Admin state
+  const [requireScanPin, setRequireScanPin] = useState(false)
+  const [savingPinSetting, setSavingPinSetting] = useState(false)
   const [adminStats, setAdminStats] = useState({
     totalStaff: 0,
     presentToday: 0,
@@ -58,17 +71,67 @@ export function Dashboard() {
     pendingApprovals: 0
   })
   const [todayStaffData, setTodayStaffData] = useState([])
+  const [pinNotice, setPinNotice] = useState('')
   const [staffSearch, setStaffSearch] = useState('')
 
   useEffect(() => {
     if (profile) {
       if (isAdmin) {
         fetchAdminDashboard()
+        supabase
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'require_scan_pin')
+          .maybeSingle()
+          .then(({ data }) => {
+            if (data) setRequireScanPin(Boolean(data.value))
+          })
       } else {
         fetchUserAttendance()
       }
     }
   }, [profile, isAdmin])
+
+  const handleToggleScanPin = async () => {
+    if (savingPinSetting) return
+    const nextVal = !requireScanPin
+    setSavingPinSetting(true)
+    setRequireScanPin(nextVal)
+    try {
+      const { error } = await supabase
+        .from('app_settings')
+        .upsert({ key: 'require_scan_pin', value: nextVal, updated_at: new Date().toISOString() })
+      if (error) throw error
+    } catch (err) {
+      console.error('Failed to update scan PIN setting:', err)
+      setRequireScanPin(!nextVal)
+      setPinNotice('Could not save PIN setting. Make sure you ran update_schedule_and_offline.sql in Supabase.')
+      setTimeout(() => setPinNotice(''), 6000)
+    } finally {
+      setSavingPinSetting(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!profile || isAdmin) return
+    let cancelled = false
+    ;(async () => {
+      const [holidays, leaves] = await Promise.all([
+        fetchHolidays(),
+        fetchLeaveRequests(profile.id)
+      ])
+      if (cancelled) return
+      setHolidayMap(buildHolidayMap(holidays))
+      setLeaveDayMap(buildLeaveDayMap(leaves))
+    })()
+    return () => { cancelled = true }
+  }, [profile, isAdmin])
+
+  useEffect(() => {
+    if (!isAdmin && attendanceRecords.length > 0) {
+      calculateUserStats(attendanceRecords)
+    }
+  }, [holidayMap, leaveDayMap])
 
   useEffect(() => {
     if (!profile) return
@@ -149,10 +212,13 @@ export function Dashboard() {
       }
     })
 
+    // Working days exclude weekends, declared holidays and approved leave days
     const workingDays = new Set()
     for (let i = 1; i <= now.getDate(); i++) {
       const date = new Date(currentYear, currentMonth, i)
-      if (date.getDay() !== 0 && date.getDay() !== 6) {
+      const key = date.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+      const isWeekend = date.getDay() === 0 || date.getDay() === 6
+      if (!isWeekend && !holidayMap[key] && !leaveDayMap[key]) {
         workingDays.add(date.toDateString())
       }
     }
@@ -160,7 +226,7 @@ export function Dashboard() {
     setStats({
       totalHours: totalHours.toFixed(1),
       presentDays,
-      absentDays: workingDays.size - presentDays,
+      absentDays: Math.max(0, workingDays.size - presentDays),
       lateDays
     })
   }
@@ -394,10 +460,54 @@ export function Dashboard() {
               <Users className="w-4 h-4 sm:w-5 sm:h-5" />
               Manage Staff & Approvals
             </Link>
+
+            <Link
+              to="/admin-operations"
+              className="flex items-center justify-center gap-2.5 bg-gradient-to-r from-teal-600 to-emerald-600 text-white py-3.5 px-4 rounded-md font-bold text-xs sm:text-sm hover:from-teal-700 hover:to-emerald-700 transition-all active:scale-[0.98] shadow-sm hover:shadow-md cursor-pointer tracking-wide text-center"
+            >
+              <CalendarClock className="w-4 h-4 sm:w-5 sm:h-5" />
+              Leaves, Holidays & Corrections
+            </Link>
+          </div>
+
+          {/* Admin Security Toggle: 4-Digit Scan PIN Verification */}
+          <div className="mt-4 pt-3.5 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-2.5">
+              <div className={`p-2 rounded-lg shrink-0 ${requireScanPin ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>
+                <KeyRound className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-bold text-gray-900">
+                  4-Digit Scan PIN Verification
+                </p>
+                <p className="text-[11px] text-gray-500">
+                  When ON, scanning a QR notifies Admin with a 4-digit PIN that the staff must enter on their account (preserves exact scan time).
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleScanPin}
+              disabled={savingPinSetting}
+              className={`self-start sm:self-auto px-3.5 py-2 rounded-lg font-bold text-xs inline-flex items-center gap-2 transition-colors shrink-0 shadow-sm border ${
+                requireScanPin
+                  ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600'
+                  : 'bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${requireScanPin ? 'bg-white animate-pulse' : 'bg-gray-400'}`} />
+              {requireScanPin ? 'PIN Required: ON' : 'PIN Required: OFF'}
+            </button>
           </div>
         </div>
 
         {/* Admin Overview Stats */}
+        {pinNotice && (
+          <div className="flex items-center gap-2.5 p-3 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{pinNotice}</span>
+          </div>
+        )}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
             <div className="flex items-center justify-between mb-1">
@@ -789,7 +899,13 @@ export function Dashboard() {
             <div className="animate-spin rounded-full h-10 w-10 border-2 border-primary-600 border-t-transparent"></div>
           </div>
         ) : (
-          <AttendanceCalendar attendanceRecords={attendanceRecords} workSchedule={profile?.work_schedule} />
+          <AttendanceCalendar
+            attendanceRecords={attendanceRecords}
+            workSchedule={profile?.work_schedule}
+            holidays={holidayMap}
+            leaveDays={leaveDayMap}
+            onSelectDay={(dateKey) => navigate(`/history?date=${dateKey}`)}
+          />
         )}
       </div>
 

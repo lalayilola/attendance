@@ -33,7 +33,7 @@ export function Login() {
       <div className="max-w-md w-full">
         <div className="bg-white rounded-lg shadow-lg border border-gray-200 p-6 sm:p-8">
           <div className="text-center mb-6 sm:mb-8">
-            <Link to="/" className="inline-block group mb-3">
+            <Link to="/login" className="inline-block group mb-3">
               <img
                 src="/Municipality of Malimono Seal.png"
                 alt="Municipality of Malimono Seal"

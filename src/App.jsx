@@ -1,8 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
-import { AuthProvider } from './contexts/AuthContext'
+import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { Layout } from './components/Layout'
-import { Landing } from './pages/Landing'
 import { Login } from './pages/Login'
 import { Register } from './pages/Register'
 import { Dashboard } from './pages/Dashboard'
@@ -10,13 +9,26 @@ import { MyQR } from './pages/MyQR'
 import { History } from './pages/History'
 import { Profile } from './pages/Profile'
 import { Admin } from './pages/Admin'
+import { AdminOperations } from './pages/AdminOperations'
+
+function RootEntry() {
+  const { user, loading } = useAuth()
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="animate-spin rounded-full h-10 w-10 border-2 border-primary-600 border-t-transparent"></div>
+      </div>
+    )
+  }
+  return <Navigate to={user ? '/dashboard' : '/login'} replace />
+}
 
 function App() {
   return (
     <AuthProvider>
       <Router>
         <Routes>
-          <Route path="/" element={<Landing />} />
+          <Route path="/" element={<RootEntry />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           
@@ -60,8 +72,16 @@ function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/admin-operations"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <Layout><AdminOperations /></Layout>
+              </ProtectedRoute>
+            }
+          />
           
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Router>
     </AuthProvider>

@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import {
   History as HistoryIcon,
@@ -18,12 +19,22 @@ import {
   Users,
   Shield,
   FileSpreadsheet,
+  FileEdit,
   MapPin
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { generateDTRPDF } from '../utils/generateDTRPDF'
-import { classifyRecordSession, computeDayAttendanceStatus, normalizeSchedule } from '../utils/scheduleUtils'
+import { classifyRecordSession, computeDayAttendanceStatus, computeDayShortfall, isRecordLate, normalizeSchedule } from '../utils/scheduleUtils'
 import { cacheAttendanceList, getCachedAttendanceList } from '../utils/offlineSync'
+import { downloadStyledExcel } from '../utils/excelExport'
+import {
+  fetchHolidays,
+  fetchLeaveRequests,
+  buildHolidayMap,
+  expandDateRangeKeys,
+  LEAVE_TYPE_LABELS
+} from '../utils/attendanceDays'
+import { CorrectionRequestModal } from '../components/CorrectionRequestModal'
 
 export function History() {
   const { profile } = useAuth()
@@ -41,17 +52,96 @@ export function History() {
   const [sortOrder, setSortOrder] = useState('desc') // 'desc' | 'asc'
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 10
+  const [correctionDay, setCorrectionDay] = useState(null)
+  const [holidayMap, setHolidayMap] = useState({})
+  const [leaveEntries, setLeaveEntries] = useState([])
+  const [highlightDateKey, setHighlightDateKey] = useState('')
+  const [notice, setNotice] = useState({ type: '', text: '' })
+
+  const flash = (text, type = 'success') => {
+    setNotice({ type, text })
+    setTimeout(() => setNotice({ type: '', text: '' }), 5000)
+  }
+
+  // DTR (CSC Form 48) fields entered by the admin before download
+  const [dtrRegularDays, setDtrRegularDays] = useState('')
+  const [dtrSaturdays, setDtrSaturdays] = useState('')
+  const [dtrInChargeName, setDtrInChargeName] = useState('')
+  const [dtrInChargePosition, setDtrInChargePosition] = useState('')
+
+  // Read ?date=YYYY-MM-DD (and optional ?staff=<id>) deep links coming from the
+  // Dashboard calendar so the exact clicked day is filtered and highlighted.
+  const location = useLocation()
 
   useEffect(() => {
-    if (profile) {
-      fetchAttendance()
+    if (!profile) return
+    const params = new URLSearchParams(location.search)
+    const dateParam = params.get('date')
+    const staffParam = params.get('staff')
+    const isDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
+
+    fetchAttendance()
+    loadExcusedContext()
+
+    if (isDate) {
+      setStartDate(dateParam)
+      setEndDate(dateParam)
+      setHighlightDateKey(dateParam)
+      setStatusFilter('all')
+      setSearchTerm('')
+      setCurrentPage(1)
+    } else {
       const now = new Date()
       const firstDay = new Date(now.getFullYear(), now.getMonth(), 1)
       const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0)
       setStartDate(firstDay.toISOString().split('T')[0])
       setEndDate(lastDay.toISOString().split('T')[0])
+      setHighlightDateKey('')
+    }
+
+    if (staffParam && isAdmin) {
+      setSelectedStaffFilter(staffParam)
     }
   }, [profile, isAdmin])
+
+  // Scroll the deep-linked day into view once records are rendered
+  useEffect(() => {
+    if (!highlightDateKey || loading) return
+    const timer = setTimeout(() => {
+      const el =
+        document.getElementById(`day-row-${highlightDateKey}`) ||
+        document.getElementById(`day-row-${highlightDateKey}-m`)
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [highlightDateKey, loading])
+
+  // Holidays + approved leave days for excused-day badges and empty-state hints
+  const loadExcusedContext = async () => {
+    try {
+      const [holidays, leaves] = await Promise.all([
+        fetchHolidays(),
+        fetchLeaveRequests(isAdmin ? null : profile?.id)
+      ])
+      setHolidayMap(buildHolidayMap(holidays))
+      const entries = []
+      ;(Array.isArray(leaves) ? leaves : []).forEach((leave) => {
+        if (leave?.status !== 'approved') return
+        const startKey = String(leave.start_date || '').slice(0, 10)
+        const endKey = String(leave.end_date || '').slice(0, 10)
+        expandDateRangeKeys(startKey, endKey).forEach((dateKey) => {
+          entries.push({
+            dateKey,
+            userId: leave.user_id,
+            label: LEAVE_TYPE_LABELS[leave.leave_type] || 'Approved Leave'
+          })
+        })
+      })
+      setLeaveEntries(entries)
+    } catch (err) {
+      console.warn('Excused-day context unavailable:', err?.message || err)
+    }
+  }
 
   useEffect(() => {
     if (!profile) return
@@ -174,7 +264,28 @@ export function History() {
       }
 
       const totalHours = morningHours + afternoonHours + nightHours
-      const { status, statusLabel } = computeDayAttendanceStatus(day, day.user?.work_schedule)
+      const daySched = normalizeSchedule(day.user?.work_schedule)
+
+      // Excused-day label first (holiday wins over leave when both apply)
+      let excusedLabel = null
+      const holiday = holidayMap[day.dateKey]
+      if (holiday) {
+        excusedLabel = `Holiday: ${holiday.name}`
+      } else {
+        const leaveEntry = leaveEntries.find(
+          e => e.dateKey === day.dateKey && (!isAdmin || e.userId === day.user_id)
+        )
+        if (leaveEntry) excusedLabel = leaveEntry.label
+      }
+
+      const { status, statusLabel, late } = computeDayAttendanceStatus(day, daySched)
+      const shortfall = computeDayShortfall(day, daySched, { excused: Boolean(excusedLabel) })
+      const hasLateArrival =
+        late || shortfall.lateMinutes > 0 ||
+        [day.morningRecord, day.afternoonRecord, day.nightRecord]
+          .filter(Boolean)
+          .some(r => isRecordLate(r, daySched))
+      const hasCorrection = Array.isArray(day.records) && day.records.some(r => r.is_corrected)
 
       return {
         ...day,
@@ -184,6 +295,13 @@ export function History() {
         totalHours: totalHours > 0 ? totalHours : 0,
         status,
         statusLabel,
+        isLate: hasLateArrival,
+        lateMinutes: shortfall.lateMinutes,
+        undertimeMinutes: shortfall.totalMinutes,
+        expectedWorkMinutes: shortfall.expectedMinutes,
+        missingShifts: shortfall.missingSessions,
+        hasCorrection,
+        excusedLabel,
         formattedDate: day.dateObj.toLocaleDateString('en-US', {
           weekday: 'short',
           month: 'short',
@@ -193,7 +311,7 @@ export function History() {
         })
       }
     })
-  }, [attendance, staffProfiles, isAdmin, profile])
+  }, [attendance, staffProfiles, isAdmin, profile, holidayMap, leaveEntries])
 
   // Filtered and sorted days
   const filteredDays = useMemo(() => {
@@ -204,8 +322,18 @@ export function History() {
       result = result.filter(day => day.user_id === selectedStaffFilter)
     }
 
-    // Status filter
-    if (statusFilter !== 'all') {
+    // Status filter (primary status plus late / undertime / corrected qualifiers)
+    if (statusFilter === 'late') {
+      result = result.filter(day => day.isLate)
+    } else if (statusFilter === 'undertime') {
+      result = result.filter(day => (day.undertimeMinutes || 0) > 0)
+    } else if (statusFilter === 'corrected') {
+      result = result.filter(day => day.hasCorrection)
+    } else if (statusFilter === 'completed-full') {
+      result = result.filter(day => day.status === 'completed' && day.statusLabel === 'Full Day')
+    } else if (statusFilter === 'completed-partial') {
+      result = result.filter(day => day.status === 'completed' && day.statusLabel !== 'Full Day')
+    } else if (statusFilter !== 'all') {
       result = result.filter(day => day.status === statusFilter)
     }
 
@@ -257,7 +385,9 @@ export function History() {
       totalDays,
       totalHours: totalHours.toFixed(1),
       attendanceRate,
-      avgDailyHours
+      avgDailyHours,
+      lateDays: filteredDays.filter(d => d.isLate).length,
+      undertimeDays: filteredDays.filter(d => (d.undertimeMinutes || 0) > 0).length
     }
   }, [filteredDays])
 
@@ -270,15 +400,21 @@ export function History() {
 
       if (isAdmin) {
         if (selectedStaffFilter === 'all') {
-          alert('Please select a specific employee from the "Filter by Staff" dropdown to generate their Civil Service Form 48 (DTR).')
+          flash('Please select a specific employee from the "Filter by Staff" dropdown to generate their Civil Service Form 48 (DTR).', 'error')
           setGeneratingPDF(false)
           return
         }
         targetUser = staffProfiles.find(p => p.id === selectedStaffFilter)
       }
 
+      if (isAdmin && (!dtrInChargeName.trim() || !dtrInChargePosition.trim())) {
+        flash('Enter the Official-in-Charge name and their position before downloading the DTR.', 'error')
+        setGeneratingPDF(false)
+        return
+      }
+
       if (!targetUser) {
-        alert('Employee profile not found.')
+        flash('Employee profile not found.', 'error')
         setGeneratingPDF(false)
         return
       }
@@ -294,15 +430,28 @@ export function History() {
       })
 
       if (filteredAttendance.length === 0) {
-        alert(`No attendance records found for ${targetUser.full_name} in the selected date range.`)
+        flash(`No attendance records found for ${targetUser.full_name} in the selected date range.`, 'error')
         setGeneratingPDF(false)
         return
       }
 
-      generateDTRPDF(targetUser, filteredAttendance, startDate, endDate)
+      generateDTRPDF(
+        targetUser,
+        filteredAttendance,
+        startDate,
+        endDate,
+        isAdmin
+          ? {
+              regularDays: dtrRegularDays,
+              saturdays: dtrSaturdays,
+              inChargeName: dtrInChargeName,
+              inChargePosition: dtrInChargePosition
+            }
+          : {}
+      )
     } catch (error) {
       console.error('Error generating PDF:', error)
-      alert('Error generating PDF. Please try again.')
+      flash('Error generating PDF. Please try again.', 'error')
     } finally {
       setGeneratingPDF(false)
     }
@@ -318,68 +467,99 @@ export function History() {
 
   const handleExportCSV = () => {
     if (filteredDays.length === 0) {
-      alert('No attendance records to export.')
+      flash('No attendance records to export.', 'error')
       return
     }
 
-    const headers = [
-      'Employee Name',
-      'Email',
-      'Department',
-      'Position',
-      'Date',
-      'Morning In',
-      'Morning In Location',
-      'Morning Out',
-      'Morning Out Location',
-      'Afternoon In',
-      'Afternoon In Location',
-      'Afternoon Out',
-      'Afternoon Out Location',
-      'Morning Hours',
-      'Afternoon Hours',
-      'Total Hours',
-      'Status'
+    const generatedAt = new Date().toLocaleString('en-US', {
+      month: 'short', day: 'numeric', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Manila'
+    })
+    const periodLabel = startDate && endDate ? `${startDate} to ${endDate}` : 'All Dates'
+    const grandTotalHours = filteredDays.reduce((sum, d) => sum + (d.totalHours || 0), 0)
+
+    const columns = [
+      { header: '#', width: 36, align: 'Center', type: 'Number' },
+      { header: 'EMPLOYEE NAME', width: 155, align: 'Left' },
+      { header: 'DEPARTMENT / OFFICE', width: 135, align: 'Left' },
+      { header: 'POSITION', width: 125, align: 'Left' },
+      { header: 'DATE', width: 105, align: 'Center' },
+      { header: 'MORNING IN', width: 80, align: 'Center' },
+      { header: 'MORNING OUT', width: 80, align: 'Center' },
+      { header: 'AFTERNOON IN', width: 85, align: 'Center' },
+      { header: 'AFTERNOON OUT', width: 85, align: 'Center' },
+      { header: 'NIGHT IN', width: 75, align: 'Center' },
+      { header: 'NIGHT OUT', width: 75, align: 'Center' },
+      { header: 'TOTAL HRS', width: 72, align: 'Center', type: 'Number' },
+      { header: 'STATUS', width: 110, align: 'Center' },
+      { header: 'IN / OUT LOCATION', width: 185, align: 'Left' }
     ]
 
-    const rows = filteredDays.map(day => {
-      const amInLoc = day.morningRecord?.time_in_location || (day.morningRecord?.time_in_latitude ? `${day.morningRecord.time_in_latitude}, ${day.morningRecord.time_in_longitude}` : '')
-      const amOutLoc = day.morningRecord?.time_out_location || (day.morningRecord?.time_out_latitude ? `${day.morningRecord.time_out_latitude}, ${day.morningRecord.time_out_longitude}` : '')
-      const pmInLoc = day.afternoonRecord?.time_in_location || (day.afternoonRecord?.time_in_latitude ? `${day.afternoonRecord.time_in_latitude}, ${day.afternoonRecord.time_in_longitude}` : '')
-      const pmOutLoc = day.afternoonRecord?.time_out_location || (day.afternoonRecord?.time_out_latitude ? `${day.afternoonRecord.time_out_latitude}, ${day.afternoonRecord.time_out_longitude}` : '')
+    const rows = filteredDays.map((day, idx) => {
+      const amInLoc = day.morningRecord?.time_in_location || ''
+      const pmOutLoc = day.afternoonRecord?.time_out_location || day.morningRecord?.time_out_location || ''
+      const locSummary = [amInLoc, pmOutLoc].filter(Boolean).join(' / ') || 'On-Site / Hardware'
+      const statusParts = [day.statusLabel || day.status || '']
+      if (day.isLate) statusParts.push(`Late Arrival${day.lateMinutes > 0 ? ` (${Math.floor(day.lateMinutes / 60)}h ${day.lateMinutes % 60}m)` : ''}`)
+      if ((day.undertimeMinutes || 0) > 0) {
+        const undParts = []
+        if (day.undertimeMinutes >= 60) undParts.push(`${Math.floor(day.undertimeMinutes / 60)}h`)
+        undParts.push(`${day.undertimeMinutes % 60}m`)
+        let undText = `Undertime ${undParts.join(' ')}`
+        if (Array.isArray(day.missingShifts) && day.missingShifts.length > 0) {
+          undText += ` (incl. ${day.missingShifts.join(' + ')} not scanned)`
+        }
+        statusParts.push(undText)
+      }
+      if (day.hasCorrection) statusParts.push('Corrected')
+      if (day.excusedLabel) statusParts.push(day.excusedLabel)
+      const statusText = statusParts.filter(Boolean).join(' — ')
+      const statusStyle = day.status === 'incomplete' ? 'warn' : day.isLate ? 'warn' : day.status === 'completed' ? 'good' : 'info'
 
       return [
-        `"${(day.user?.full_name || 'Staff').replace(/"/g, '""')}"`,
-        `"${(day.user?.email || '').replace(/"/g, '""')}"`,
-        `"${(day.user?.department || 'N/A').replace(/"/g, '""')}"`,
-        `"${(day.user?.position || 'N/A').replace(/"/g, '""')}"`,
-        `"${day.formattedDate || day.dateKey || ''}"`,
-        `"${formatTime(day.morningRecord?.time_in)}"`,
-        `"${amInLoc.replace(/"/g, '""')}"`,
-        `"${formatTime(day.morningRecord?.time_out)}"`,
-        `"${amOutLoc.replace(/"/g, '""')}"`,
-        `"${formatTime(day.afternoonRecord?.time_in)}"`,
-        `"${pmInLoc.replace(/"/g, '""')}"`,
-        `"${formatTime(day.afternoonRecord?.time_out)}"`,
-        `"${pmOutLoc.replace(/"/g, '""')}"`,
-        (day.morningHours || 0).toFixed(2),
-        (day.afternoonHours || 0).toFixed(2),
-        (day.totalHours || 0).toFixed(2),
-        `"${day.statusLabel || day.status || ''}"`
+        idx + 1,
+        day.user?.full_name || 'Staff',
+        day.user?.department || 'N/A',
+        day.user?.position || 'N/A',
+        day.formattedDate || day.dateKey || '',
+        formatTime(day.morningRecord?.time_in),
+        formatTime(day.morningRecord?.time_out),
+        formatTime(day.afternoonRecord?.time_in),
+        formatTime(day.afternoonRecord?.time_out),
+        formatTime(day.nightRecord?.time_in),
+        formatTime(day.nightRecord?.time_out),
+        Number((day.totalHours || 0).toFixed(2)),
+        { value: statusText, style: statusStyle },
+        locSummary
       ]
     })
 
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n')
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
+    const summaryRow = [
+      '',
+      'TOTAL / SUMMARY',
+      '',
+      '',
+      `${filteredDays.length} Record(s)`,
+      '', '', '', '', '', '',
+      { value: Number(grandTotalHours.toFixed(2)), type: 'Number' },
+      'COMPLETE',
+      ''
+    ]
+
     const fileSuffix = startDate && endDate ? `${startDate}_to_${endDate}` : new Date().toISOString().split('T')[0]
-    link.download = `attendance_export_${fileSuffix}.csv`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+    downloadStyledExcel({
+      fileName: `Malimono_Attendance_Report_${fileSuffix}.xls`,
+      sheetName: 'Attendance Logs',
+      subtitle: 'OFFICIAL STAFF ATTENDANCE REPORT',
+      metaItems: [
+        { label: 'Generated (PHT):', value: generatedAt },
+        { label: 'Period:', value: periodLabel },
+        { label: 'Total Records:', value: String(filteredDays.length) }
+      ],
+      columns,
+      rows,
+      summaryRow
+    })
   }
 
   const formatTime = (dateString) => {
@@ -412,7 +592,7 @@ export function History() {
               href={`https://www.google.com/maps?q=${lat},${lng}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-0.5 mt-1 text-[10px] text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded transition-colors max-w-[130px] truncate shadow-2xs font-normal"
+              className="inline-flex items-center gap-0.5 mt-1 text-[10px] text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded transition-colors max-w-[88px] sm:max-w-[110px] truncate shadow-2xs font-normal"
               title={`${displayLoc} (Click to open map)`}
               onClick={(e) => e.stopPropagation()}
             >
@@ -421,7 +601,7 @@ export function History() {
             </a>
           ) : (
             <span
-              className="inline-flex items-center gap-0.5 mt-1 text-[10px] text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded max-w-[130px] truncate font-normal"
+              className="inline-flex items-center gap-0.5 mt-1 text-[10px] text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded max-w-[88px] sm:max-w-[110px] truncate font-normal"
               title={displayLoc}
             >
               <MapPin className="w-2.5 h-2.5 flex-shrink-0 text-gray-400" />
@@ -434,32 +614,82 @@ export function History() {
   }
 
   const getDayStatusBadge = (day) => {
+    const chips = []
+
     if (day.status === 'in-progress') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200">
+      chips.push(
+        <span key="base" className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200">
           <ClockIcon className="w-3 h-3" /> In Progress
         </span>
       )
-    }
-    if (day.status === 'incomplete') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200">
+    } else if (day.status === 'incomplete') {
+      chips.push(
+        <span key="base" className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200">
           <AlertCircle className="w-3 h-3" /> {day.statusLabel}
         </span>
       )
-    }
-    if (day.statusLabel === 'Full Day') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200">
-          <CheckCircle className="w-3 h-3" /> Full Day
+    } else if (day.statusLabel === 'Full Day') {
+      chips.push(
+        <span key="base" className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200">
+          <CheckCircle className="w-3 h-3" /> Full Day{day.isLate ? ' (Late)' : ''}
+        </span>
+      )
+    } else {
+      chips.push(
+        <span key="base" className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-purple-800 bg-purple-50 border border-purple-200">
+          <CheckCircle className="w-3 h-3" /> {day.statusLabel}
         </span>
       )
     }
-    return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-xs font-semibold text-purple-800 bg-purple-50 border border-purple-200">
-        <CheckCircle className="w-3 h-3" /> {day.statusLabel}
-      </span>
-    )
+
+    if (day.isLate && day.statusLabel !== 'Full Day') {
+      chips.push(
+        <span
+          key="late"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200"
+          title="Arrived after the scheduled shift start (15-minute grace already applied)"
+        >
+          <TrendingUp className="w-3 h-3" />
+          Late Arrival{day.lateMinutes > 0 ? ` (${Math.floor(day.lateMinutes / 60) > 0 ? `${Math.floor(day.lateMinutes / 60)}h ` : ''}${day.lateMinutes % 60}m past start)` : ''}
+        </span>
+      )
+    }
+
+    if ((day.undertimeMinutes || 0) > 0) {
+      const uH = Math.floor(day.undertimeMinutes / 60)
+      const uM = day.undertimeMinutes % 60
+      const missingNote = Array.isArray(day.missingShifts) && day.missingShifts.length > 0
+        ? ` — includes ${day.missingShifts.join(' + ')} shift${day.missingShifts.length > 1 ? 's' : ''} with no scan`
+        : ''
+      chips.push(
+        <span
+          key="undertime"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-orange-800 bg-orange-50 border border-orange-200"
+          title={`Shortfall = scheduled shift minutes (${Math.floor((day.expectedWorkMinutes || 0) / 60)}h) minus minutes actually worked. Late starts, early departures, and unscanned shifts all count toward it; the lunch break is never treated as work time.`}
+        >
+          <ClockIcon className="w-3 h-3" />
+          Undertime {uH > 0 ? `${uH}h ` : ''}{uM}m{missingNote}
+        </span>
+      )
+    }
+
+    if (day.hasCorrection) {
+      chips.push(
+        <span key="corrected" className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200">
+          <FileEdit className="w-3 h-3" /> Corrected
+        </span>
+      )
+    }
+
+    if (day.excusedLabel) {
+      chips.push(
+        <span key="excused" className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200">
+          {day.excusedLabel}
+        </span>
+      )
+    }
+
+    return <span className="inline-flex flex-col items-start gap-1">{chips}</span>
   }
 
   const paginatedData = filteredDays.slice(
@@ -490,6 +720,19 @@ export function History() {
         </p>
       </div>
 
+      {notice.text && (
+        <div className={`flex items-center gap-2.5 p-3 rounded-md text-xs sm:text-sm font-semibold ${
+          notice.type === 'error'
+            ? 'bg-rose-50 border border-rose-200 text-rose-800'
+            : 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+        }`}>
+          {notice.type === 'error'
+            ? <AlertCircle className="w-4 h-4 shrink-0" />
+            : <CheckCircle className="w-4 h-4 shrink-0" />}
+          <span>{notice.text}</span>
+        </div>
+      )}
+
       {/* Stats Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
@@ -516,6 +759,9 @@ export function History() {
             <span className="text-lg sm:text-xl font-bold">{stats.attendanceRate}%</span>
           </div>
           <p className="text-emerald-100 text-[11px] sm:text-xs font-medium">Completion Rate</p>
+          <p className="text-emerald-100/90 text-[10px] mt-0.5">
+            {stats.lateDays} late arrival{stats.lateDays !== 1 ? 's' : ''} · {stats.undertimeDays} undertime day{stats.undertimeDays !== 1 ? 's' : ''}
+          </p>
         </div>
 
         <div className="bg-gradient-to-br from-amber-500 to-amber-600 rounded-lg p-3 sm:p-3.5 text-white shadow-sm">
@@ -577,6 +823,55 @@ export function History() {
             />
           </div>
 
+          {isAdmin && (
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end border-t border-gray-100 pt-4 mt-1">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Regular Days (official hours)</label>
+                <input
+                  type="text"
+                  value={dtrRegularDays}
+                  onChange={(e) => setDtrRegularDays(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  placeholder="e.g. 8:00AM-12:00PM; 1:00-5:00PM"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Saturdays</label>
+                <input
+                  type="text"
+                  value={dtrSaturdays}
+                  onChange={(e) => setDtrSaturdays(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  placeholder="Leave blank if none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                  Official-in-Charge Name <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={dtrInChargeName}
+                  onChange={(e) => setDtrInChargeName(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  placeholder="e.g. Clifford Epis"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                  In-Charge Position / Designation <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={dtrInChargePosition}
+                  onChange={(e) => setDtrInChargePosition(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  placeholder="e.g. HR Manager"
+                />
+              </div>
+            </div>
+          )}
+
           <button
             onClick={handleDownloadDTR}
             disabled={generatingPDF || !startDate || !endDate}
@@ -589,11 +884,14 @@ export function History() {
           <button
             onClick={handleExportCSV}
             disabled={filteredDays.length === 0}
-            className="flex items-center gap-2 bg-emerald-600 text-white px-5 py-2.5 rounded-md font-bold text-xs sm:text-sm hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
-            title="Export all filtered attendance records to CSV/Excel format"
+            className="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-4 py-2.5 rounded-lg font-bold text-xs sm:text-sm transition-all shadow-sm hover:shadow-md active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed border border-emerald-700/20"
+            title="Export all filtered attendance records to styled Excel (.xls) report"
           >
             <FileSpreadsheet className="w-4 h-4" />
-            EXPORT ALL (CSV)
+            <span>EXPORT ALL (EXCEL)</span>
+            <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-extrabold">
+              {filteredDays.length}
+            </span>
           </button>
         </div>
       </div>
@@ -644,9 +942,13 @@ export function History() {
               className="px-3.5 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
             >
               <option value="all">All Status</option>
-              <option value="completed">Completed</option>
-              <option value="in-progress">In Progress</option>
-              <option value="incomplete">Incomplete / Time In Only</option>
+              <option value="completed-full">Completed — Full Day</option>
+              <option value="completed-partial">Completed — Partial Day</option>
+              <option value="late">Late Arrival (any session)</option>
+              <option value="undertime">With Undertime</option>
+              <option value="in-progress">In Progress (today)</option>
+              <option value="incomplete">Incomplete / Missing Punch</option>
+              <option value="corrected">Corrected by Admin</option>
             </select>
 
             <button
@@ -692,22 +994,75 @@ export function History() {
                 ? 'Try adjusting your date range or staff filter'
                 : 'Try adjusting your filters or scan your QR code to record attendance'}
             </p>
+            {startDate && startDate === endDate && (() => {
+              const holiday = holidayMap[startDate]
+              const leaveEntry = leaveEntries.find(
+                e => e.dateKey === startDate && (!isAdmin || e.userId === (selectedStaffFilter !== 'all' ? selectedStaffFilter : e.userId))
+              )
+              const weekday = new Date(`${startDate}T12:00:00+08:00`).getDay()
+              if (holiday) {
+                return (
+                  <p className="text-xs mt-3 font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md px-3 py-2">
+                    {startDate} is a declared holiday — {holiday.name} ({holiday.label}). No attendance is required on this date.
+                  </p>
+                )
+              }
+              if (leaveEntry) {
+                return (
+                  <p className="text-xs mt-3 font-semibold text-teal-700 bg-teal-50 border border-teal-200 rounded-md px-3 py-2">
+                    {startDate} is an approved {leaveEntry.label.toLowerCase()} day{isAdmin ? ' for the selected employee' : ''}. No attendance is required on this date.
+                  </p>
+                )
+              }
+              if (weekday === 0 || weekday === 6) {
+                return (
+                  <p className="text-xs mt-3 font-semibold text-gray-600 bg-gray-50 border border-gray-200 rounded-md px-3 py-2">
+                    {startDate} falls on a weekend (rest day). No attendance is required on this date.
+                  </p>
+                )
+              }
+              return (
+                <p className="text-xs mt-3 font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2">
+                  No scans were recorded on {startDate}. This counts as an absence unless a leave request or correction is filed.
+                </p>
+              )
+            })()}
+            {!isAdmin && startDate && startDate === endDate && (
+              <button
+                onClick={() => setCorrectionDay({
+                  dateKey: startDate,
+                  formattedDate: new Date(`${startDate}T12:00:00+08:00`).toLocaleDateString('en-US', {
+                    weekday: 'short',
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                    timeZone: 'Asia/Manila'
+                  }),
+                  records: []
+                })}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold transition-colors mt-4"
+                title="File a correction request for this date, including sessions with no scan"
+              >
+                <FileEdit className="w-4 h-4" />
+                REQUEST FIX FOR THIS DATE
+              </button>
+            )}
           </div>
         ) : (
           <>
             {/* Desktop / Tablet Table View */}
             <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full border-collapse">
+              <table className={`border-collapse text-xs sm:text-sm ${isAdmin ? 'w-full' : 'w-full table-fixed'}`}>
                 <thead>
                   <tr className="bg-gradient-to-r from-primary-600 to-primary-700 text-white text-xs">
                     {isAdmin && (
-                      <th className="py-3.5 px-4 font-bold text-left rounded-tl-lg" rowSpan={2}>
+                      <th className="py-2.5 px-2 sm:px-3 font-bold text-left rounded-tl-lg" rowSpan={2}>
                         <div className="flex items-center gap-1.5">
                           <User className="w-4 h-4" /> Staff Member
                         </div>
                       </th>
                     )}
-                    <th className={`py-3.5 px-4 font-bold text-left ${!isAdmin ? 'rounded-tl-lg' : 'border-l border-white/20'}`} rowSpan={2}>
+                    <th className={`py-2.5 px-2 sm:px-3 font-bold text-left ${!isAdmin ? 'rounded-tl-lg' : 'border-l border-white/20'}`} rowSpan={2}>
                       <div className="flex items-center gap-1.5">
                         <Calendar className="w-4 h-4" /> Date
                       </div>
@@ -729,22 +1084,22 @@ export function History() {
                       </span>
                     </th>
                     )}
-                    <th className="py-3.5 px-4 font-bold text-center border-l border-white/20" rowSpan={2}>
+                    <th className="py-2.5 px-2 sm:px-3 font-bold text-center border-l border-white/20" rowSpan={2}>
                       Total Hours
                     </th>
-                    <th className="py-3.5 px-4 font-bold text-center border-l border-white/20 rounded-tr-lg" rowSpan={2}>
+                    <th className="py-2.5 px-2 sm:px-3 font-bold text-center border-l border-white/20 rounded-tr-lg" rowSpan={2}>
                       Status
                     </th>
                   </tr>
                   <tr className="bg-primary-800 text-white/90 text-[11px] font-semibold border-t border-primary-600/40">
-                    <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time In</th>
-                    <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
-                    <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time In</th>
-                    <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
+                    <th className="py-1.5 px-1.5 sm:px-2.5 text-center border-l border-primary-700/50">Time In</th>
+                    <th className="py-1.5 px-1.5 sm:px-2.5 text-center border-l border-primary-700/50">Time Out</th>
+                    <th className="py-1.5 px-1.5 sm:px-2.5 text-center border-l border-primary-700/50">Time In</th>
+                    <th className="py-1.5 px-1.5 sm:px-2.5 text-center border-l border-primary-700/50">Time Out</th>
                     {filteredDays.some(d => d.nightRecord || d.user?.work_schedule?.night?.enabled) && (
                       <>
-                        <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time In</th>
-                        <th className="py-1.5 px-3 text-center border-l border-primary-700/50">Time Out</th>
+                        <th className="py-1.5 px-1.5 sm:px-2.5 text-center border-l border-primary-700/50">Time In</th>
+                        <th className="py-1.5 px-1.5 sm:px-2.5 text-center border-l border-primary-700/50">Time Out</th>
                       </>
                     )}
                   </tr>
@@ -753,12 +1108,17 @@ export function History() {
                   {paginatedData.map((day, index) => (
                     <tr
                       key={day.groupKey || `${day.dateKey}_${day.user_id}`}
-                      className="hover:bg-gray-50 transition-colors animate-slide-up"
+                      id={`day-row-${day.dateKey}`}
+                      className={`hover:bg-gray-50 transition-colors animate-slide-up ${
+                        highlightDateKey && day.dateKey === highlightDateKey
+                          ? 'bg-primary-50/70 ring-2 ring-primary-300'
+                          : ''
+                      }`}
                       style={{ animationDelay: `${index * 40}ms` }}
                     >
                       {/* Admin Staff Column */}
                       {isAdmin && (
-                        <td className="py-3.5 px-4">
+                        <td className="py-2.5 px-2 sm:px-3">
                           <div className="flex items-center gap-2.5">
                             <div className="w-7 h-7 rounded-full bg-primary-100 text-primary-700 font-bold flex items-center justify-center text-xs flex-shrink-0">
                               {day.user?.full_name ? day.user.full_name[0].toUpperCase() : 'U'}
@@ -784,46 +1144,57 @@ export function History() {
                         </td>
                       )}
 
-                      <td className="py-3.5 px-4 text-gray-900 font-semibold whitespace-nowrap">
+                      <td className="py-2.5 px-2 sm:px-3 text-gray-900 font-semibold truncate">
                         {day.formattedDate}
                       </td>
 
                       {/* Morning AM */}
-                      <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-amber-50/20">
+                      <td className="py-2.5 px-1.5 sm:px-2.5 text-center text-gray-700 font-medium border-l border-gray-100 bg-amber-50/20">
                         {renderTimeWithLocation(day.morningRecord?.time_in, day.morningRecord, true)}
                       </td>
-                      <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-amber-50/20">
+                      <td className="py-2.5 px-1.5 sm:px-2.5 text-center text-gray-700 font-medium border-l border-gray-100 bg-amber-50/20">
                         {renderTimeWithLocation(day.morningRecord?.time_out, day.morningRecord, false)}
                       </td>
 
                       {/* Afternoon PM */}
-                      <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
+                      <td className="py-2.5 px-1.5 sm:px-2.5 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
                         {renderTimeWithLocation(day.afternoonRecord?.time_in, day.afternoonRecord, true)}
                       </td>
-                      <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
+                      <td className="py-2.5 px-1.5 sm:px-2.5 text-center text-gray-700 font-medium border-l border-gray-100 bg-blue-50/20">
                         {renderTimeWithLocation(day.afternoonRecord?.time_out, day.afternoonRecord, false)}
                       </td>
 
                       {/* Night Shift (when any displayed staff uses night shift) */}
                       {filteredDays.some(d => d.nightRecord || d.user?.work_schedule?.night?.enabled) && (
                         <>
-                          <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-indigo-50/20">
+                          <td className="py-2.5 px-1.5 sm:px-2.5 text-center text-gray-700 font-medium border-l border-gray-100 bg-indigo-50/20">
                             {renderTimeWithLocation(day.nightRecord?.time_in, day.nightRecord, true)}
                           </td>
-                          <td className="py-3.5 px-3 text-center text-gray-700 font-medium border-l border-gray-100 bg-indigo-50/20">
+                          <td className="py-2.5 px-1.5 sm:px-2.5 text-center text-gray-700 font-medium border-l border-gray-100 bg-indigo-50/20">
                             {renderTimeWithLocation(day.nightRecord?.time_out, day.nightRecord, false)}
                           </td>
                         </>
                       )}
 
                       {/* Hours */}
-                      <td className="py-3.5 px-4 text-center font-bold text-gray-900 border-l border-gray-100">
+                      <td className="py-2.5 px-2 sm:px-3 text-center font-bold text-gray-900 border-l border-gray-100">
                         {day.totalHours > 0 ? `${day.totalHours.toFixed(1)}h` : '--'}
                       </td>
 
                       {/* Status */}
-                      <td className="py-3.5 px-4 text-center border-l border-gray-100">
-                        {getDayStatusBadge(day)}
+                      <td className="py-2.5 px-2 sm:px-3 text-center border-l border-gray-100">
+                        <div className="flex flex-col items-center gap-1.5">
+                          {getDayStatusBadge(day)}
+                          {!isAdmin && (
+                            <button
+                              onClick={() => setCorrectionDay(day)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 transition-colors"
+                              title="Request a correction for this day's time records"
+                            >
+                              <FileEdit className="w-3 h-3" /> Request Fix
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -836,7 +1207,12 @@ export function History() {
               {paginatedData.map((day, index) => (
                 <div
                   key={day.groupKey || `${day.dateKey}_${day.user_id}`}
-                  className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm space-y-3 animate-slide-up"
+                  id={`day-row-${day.dateKey}-m`}
+                  className={`bg-white border rounded-lg p-4 shadow-sm space-y-3 animate-slide-up ${
+                    highlightDateKey && day.dateKey === highlightDateKey
+                      ? 'border-primary-400 ring-2 ring-primary-300'
+                      : 'border-gray-200'
+                  }`}
                   style={{ animationDelay: `${index * 40}ms` }}
                 >
                   {isAdmin && (
@@ -861,6 +1237,15 @@ export function History() {
                       <span className="font-bold text-gray-900 text-xs sm:text-sm">{day.formattedDate}</span>
                     </div>
                     {getDayStatusBadge(day)}
+                    {!isAdmin && (
+                      <button
+                        onClick={() => setCorrectionDay(day)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 transition-colors"
+                        title="Request a correction for this day's time records"
+                      >
+                        <FileEdit className="w-3 h-3" /> Fix
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
@@ -986,6 +1371,14 @@ export function History() {
           </>
         )}
       </div>
+
+      {/* Staff attendance correction request modal */}
+      {!isAdmin && correctionDay && (
+        <CorrectionRequestModal
+          day={correctionDay}
+          onClose={() => setCorrectionDay(null)}
+        />
+      )}
     </div>
   )
 }

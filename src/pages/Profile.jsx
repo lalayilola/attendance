@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { User, MapPin, Phone, Camera, Lock, Save, CheckCircle, AlertCircle, Building2, Briefcase } from 'lucide-react'
+import { LeaveRequestPanel } from '../components/LeaveRequestPanel'
 
 export function Profile() {
   const { profile, user, refreshProfile } = useAuth()
@@ -331,6 +332,9 @@ export function Profile() {
           </button>
         </form>
       </div>
+
+      {/* Leaves & Holidays Section (staff accounts only) */}
+      {profile?.role === 'user' && <LeaveRequestPanel />}
 
       {/* Change Password Section */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sm:p-6">

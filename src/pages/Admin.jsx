@@ -2,6 +2,8 @@ import { useEffect, useState, useMemo } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { generateDTRPDF } from '../utils/generateDTRPDF'
+import { downloadStyledExcel } from '../utils/excelExport'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import {
   SCHEDULE_PRESETS,
   normalizeSchedule,
@@ -41,6 +43,19 @@ export function Admin() {
   const [generatingPDF, setGeneratingPDF] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 10
+  const [confirmReq, setConfirmReq] = useState(null)
+  const [notice, setNotice] = useState({ type: '', text: '' })
+
+  const flash = (text, type = 'success') => {
+    setNotice({ type, text })
+    setTimeout(() => setNotice({ type: '', text: '' }), 5000)
+  }
+
+  // DTR (CSC Form 48) fields entered by the admin before download
+  const [dtrRegularDays, setDtrRegularDays] = useState('')
+  const [dtrSaturdays, setDtrSaturdays] = useState('')
+  const [dtrInChargeName, setDtrInChargeName] = useState('')
+  const [dtrInChargePosition, setDtrInChargePosition] = useState('')
 
   useEffect(() => {
     fetchEmployees()
@@ -81,38 +96,44 @@ export function Admin() {
       if (selectedEmployee?.id === emp.id) {
         setSelectedEmployee(prev => ({ ...prev, status: 'approved' }))
       }
+      flash(`Approved "${emp.full_name}". They can now scan and record attendance.`)
     } catch (error) {
       console.error('Error approving employee:', error)
-      alert('Failed to approve employee. Please try again.')
+      flash('Failed to approve employee. Please try again.', 'error')
     }
   }
 
-  const rejectOrDeleteEmployee = async (emp, e) => {
+  const rejectOrDeleteEmployee = (emp, e) => {
     if (e) e.stopPropagation()
     const isPending = emp.status !== 'approved'
-    const confirmMsg = isPending
-      ? `Reject and delete pending registration for "${emp.full_name}"?`
-      : `Delete employee account for "${emp.full_name}"? All associated attendance records will also be deleted.`
+    setConfirmReq({
+      title: isPending ? 'Reject Pending Registration' : 'Delete Employee Account',
+      message: isPending
+        ? `Reject and delete the pending registration for "${emp.full_name}"?`
+        : `Delete the employee account for "${emp.full_name}"? All associated attendance records will also be deleted.`,
+      confirmLabel: isPending ? 'Reject & Delete' : 'Delete Account',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          const { error } = await supabase
+            .from('profiles')
+            .delete()
+            .eq('id', emp.id)
 
-    if (!window.confirm(confirmMsg)) return
+          if (error) throw error
 
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .delete()
-        .eq('id', emp.id)
-
-      if (error) throw error
-
-      setEmployees(prev => prev.filter(p => p.id !== emp.id))
-      setSelectedIds(prev => prev.filter(id => id !== emp.id))
-      if (selectedEmployee?.id === emp.id) {
-        setSelectedEmployee(null)
+          setEmployees(prev => prev.filter(p => p.id !== emp.id))
+          setSelectedIds(prev => prev.filter(id => id !== emp.id))
+          if (selectedEmployee?.id === emp.id) {
+            setSelectedEmployee(null)
+          }
+          flash(`Removed "${emp.full_name}"${isPending ? ' (pending registration rejected)' : ' and their attendance records'}.`)
+        } catch (error) {
+          console.error('Error deleting employee:', error)
+          flash('Failed to delete employee: ' + (error.message || 'Unknown error'), 'error')
+        }
       }
-    } catch (error) {
-      console.error('Error deleting employee:', error)
-      alert('Failed to delete employee: ' + (error.message || 'Unknown error'))
-    }
+    })
   }
 
   const toggleSelect = (id, e) => {
@@ -132,52 +153,64 @@ export function Admin() {
     }
   }
 
-  const handleBulkApprove = async () => {
+  const handleBulkApprove = () => {
     if (selectedIds.length === 0) return
-    const pendingCount = employees.filter(e => selectedIds.includes(e.id) && e.status !== 'approved').length
     const count = selectedIds.length
-    if (!window.confirm(`Approve ${count} selected employee account${count > 1 ? 's' : ''}?`)) return
+    const pendingCount = employees.filter(e => selectedIds.includes(e.id) && e.status !== 'approved').length
+    setConfirmReq({
+      title: 'Approve Selected Accounts',
+      message: `Approve ${count} selected employee account${count > 1 ? 's' : ''}${pendingCount > 0 ? ` (${pendingCount} still pending approval)` : ''}?`,
+      confirmLabel: `Approve ${count} Account${count > 1 ? 's' : ''}`,
+      tone: 'success',
+      onConfirm: async () => {
+        try {
+          const { error } = await supabase
+            .from('profiles')
+            .update({ status: 'approved' })
+            .in('id', selectedIds)
 
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ status: 'approved' })
-        .in('id', selectedIds)
+          if (error) throw error
 
-      if (error) throw error
-
-      setEmployees(prev => prev.map(p => selectedIds.includes(p.id) ? { ...p, status: 'approved' } : p))
-      setSelectedIds([])
-      alert(`Successfully approved ${count} account${count > 1 ? 's' : ''}.`)
-    } catch (error) {
-      console.error('Bulk approve error:', error)
-      alert('Failed to bulk approve: ' + (error.message || 'Unknown error'))
-    }
+          setEmployees(prev => prev.map(p => selectedIds.includes(p.id) ? { ...p, status: 'approved' } : p))
+          setSelectedIds([])
+          flash(`Successfully approved ${count} account${count > 1 ? 's' : ''}.`)
+        } catch (error) {
+          console.error('Bulk approve error:', error)
+          flash('Failed to bulk approve: ' + (error.message || 'Unknown error'), 'error')
+        }
+      }
+    })
   }
 
-  const handleBulkReject = async () => {
+  const handleBulkReject = () => {
     if (selectedIds.length === 0) return
     const count = selectedIds.length
-    if (!window.confirm(`Reject and delete ${count} selected account${count > 1 ? 's' : ''}? This action cannot be undone.`)) return
+    setConfirmReq({
+      title: 'Reject & Delete Selected Accounts',
+      message: `Reject and delete ${count} selected account${count > 1 ? 's' : ''}? This action cannot be undone.`,
+      confirmLabel: `Delete ${count} Account${count > 1 ? 's' : ''}`,
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          const { error } = await supabase
+            .from('profiles')
+            .delete()
+            .in('id', selectedIds)
 
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .delete()
-        .in('id', selectedIds)
+          if (error) throw error
 
-      if (error) throw error
-
-      setEmployees(prev => prev.filter(p => !selectedIds.includes(p.id)))
-      setSelectedIds([])
-      if (selectedEmployee && selectedIds.includes(selectedEmployee.id)) {
-        setSelectedEmployee(null)
+          setEmployees(prev => prev.filter(p => !selectedIds.includes(p.id)))
+          setSelectedIds([])
+          if (selectedEmployee && selectedIds.includes(selectedEmployee.id)) {
+            setSelectedEmployee(null)
+          }
+          flash(`Successfully removed ${count} account${count > 1 ? 's' : ''}.`)
+        } catch (error) {
+          console.error('Bulk delete error:', error)
+          flash('Failed to bulk delete: ' + (error.message || 'Unknown error'), 'error')
+        }
       }
-      alert(`Successfully removed ${count} account${count > 1 ? 's' : ''}.`)
-    } catch (error) {
-      console.error('Bulk delete error:', error)
-      alert('Failed to bulk delete: ' + (error.message || 'Unknown error'))
-    }
+    })
   }
 
   const openEditModal = (emp, e) => {
@@ -253,37 +286,79 @@ export function Admin() {
         setSelectedEmployee(prev => ({ ...prev, ...patch }))
       }
       setEditingEmp(null)
+      flash(`Updated details and work schedule for "${editingEmp.full_name}".`)
     } catch (error) {
       console.error('Error saving staff details/schedule:', error)
-      alert('Failed to update: ' + (error.message || 'Please make sure you ran update_schedule_and_offline.sql in Supabase SQL Editor.'))
+      flash('Failed to update: ' + (error.message || 'Please make sure you ran update_schedule_and_offline.sql in Supabase SQL Editor.'), 'error')
     } finally {
       setSavingEdit(false)
     }
   }
 
   const exportEmployeesToCSV = () => {
-    const headers = ['Full Name', 'Email', 'Department', 'Position', 'Role', 'Status', 'Phone', 'Address', 'Joined Date']
-    const rows = employees.map(e => [
-      `"${(e.full_name || '').replace(/"/g, '""')}"`,
-      `"${(e.email || '').replace(/"/g, '""')}"`,
-      `"${(e.department || '').replace(/"/g, '""')}"`,
-      `"${(e.position || '').replace(/"/g, '""')}"`,
-      `"${e.role || 'user'}"`,
-      `"${e.status || 'pending'}"`,
-      `"${(e.phone || '').replace(/"/g, '""')}"`,
-      `"${(e.address || '').replace(/"/g, '""')}"`,
-      `"${e.created_at ? new Date(e.created_at).toLocaleDateString() : ''}"`
-    ])
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n')
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `employees_directory_${new Date().toISOString().split('T')[0]}.csv`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    const generatedAt = new Date().toLocaleString('en-US', {
+      month: 'short', day: 'numeric', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Manila'
+    })
+    const approvedCount = employees.filter(e => e.status === 'approved').length
+    const pendingCount = employees.filter(e => e.status !== 'approved').length
+
+    const columns = [
+      { header: '#', width: 36, align: 'Center', type: 'Number' },
+      { header: 'FULL NAME', width: 165, align: 'Left' },
+      { header: 'SEX / GENDER', width: 78, align: 'Center' },
+      { header: 'EMAIL ADDRESS', width: 175, align: 'Left' },
+      { header: 'DEPARTMENT / OFFICE', width: 145, align: 'Left' },
+      { header: 'POSITION / DESIGNATION', width: 140, align: 'Left' },
+      { header: 'WORK SCHEDULE', width: 165, align: 'Left' },
+      { header: 'ROLE', width: 68, align: 'Center' },
+      { header: 'STATUS', width: 85, align: 'Center' },
+      { header: 'PHONE', width: 95, align: 'Center' },
+      { header: 'JOINED DATE', width: 95, align: 'Center' }
+    ]
+
+    const rows = employees.map((e, idx) => {
+      const statusUpper = (e.status || 'pending').toUpperCase()
+      return [
+        idx + 1,
+        e.full_name || '',
+        e.gender || 'N/A',
+        e.email || '',
+        e.department || 'Unassigned',
+        e.position || 'Unassigned',
+        `${getScheduleBadgeText(e.work_schedule)} (${buildOfficialHoursLabel(e.work_schedule)})`,
+        (e.role || 'user').toUpperCase(),
+        { value: statusUpper, style: statusUpper === 'APPROVED' ? 'good' : 'warn' },
+        e.phone || 'N/A',
+        e.created_at
+          ? new Date(e.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' })
+          : ''
+      ]
+    })
+
+    const summaryRow = [
+      '',
+      'TOTAL DIRECTORY',
+      `${employees.length} Staff`,
+      '',
+      `Approved: ${approvedCount}`,
+      `Pending: ${pendingCount}`,
+      '', '', '', '', ''
+    ]
+
+    downloadStyledExcel({
+      fileName: `Malimono_Staff_Directory_${new Date().toISOString().split('T')[0]}.xls`,
+      sheetName: 'Staff Directory',
+      subtitle: 'OFFICIAL MUNICIPAL STAFF DIRECTORY',
+      metaItems: [
+        { label: 'Generated (PHT):', value: generatedAt },
+        { label: 'Total Staff:', value: String(employees.length) },
+        { label: 'Approved:', value: String(approvedCount) }
+      ],
+      columns,
+      rows,
+      summaryRow
+    })
   }
 
   const exportEmployeeAttendanceCSV = () => {
@@ -420,19 +495,35 @@ export function Admin() {
   const handleDownloadDTR = () => {
     if (!selectedEmployee) return
     if (!startDate || !endDate) {
-      alert('Please select start and end dates')
+      flash('Please select start and end dates for the DTR period.', 'error')
+      return
+    }
+    if (!dtrInChargeName.trim() || !dtrInChargePosition.trim()) {
+      flash('Enter the Official-in-Charge name and their position before downloading the DTR.', 'error')
       return
     }
     if (filteredRecords.length === 0) {
-      alert('No attendance records found for the selected date range')
+      flash('No attendance records found for the selected date range.', 'error')
       return
     }
     setGeneratingPDF(true)
     try {
-      generateDTRPDF(selectedEmployee, filteredRecords, startDate, endDate)
+      generateDTRPDF(
+        selectedEmployee,
+        filteredRecords,
+        startDate,
+        endDate,
+        {
+          regularDays: dtrRegularDays,
+          saturdays: dtrSaturdays,
+          inChargeName: dtrInChargeName,
+          inChargePosition: dtrInChargePosition
+        }
+      )
+      flash(`DTR (Form 48) PDF generated for ${selectedEmployee.full_name}.`)
     } catch (error) {
       console.error('Error generating PDF:', error)
-      alert('Error generating PDF. Please try again.')
+      flash('Error generating PDF. Please try again.', 'error')
     } finally {
       setGeneratingPDF(false)
     }
@@ -590,6 +681,19 @@ export function Admin() {
   if (selectedEmployee) {
     return (
       <div className="space-y-8 animate-fade-in">
+        {notice.text && (
+          <div className={`flex items-center gap-2.5 p-3 rounded-md text-xs sm:text-sm font-semibold ${
+            notice.type === 'error'
+              ? 'bg-rose-50 border border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+          }`}>
+            {notice.type === 'error'
+              ? <AlertCircle className="w-4 h-4 shrink-0" />
+              : <CheckCircle className="w-4 h-4 shrink-0" />}
+            <span>{notice.text}</span>
+          </div>
+        )}
+
         {/* Employee Header */}
         <div className="bg-gradient-to-r from-primary-600 to-primary-800 rounded-2xl p-8 text-white shadow-xl">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -709,6 +813,52 @@ export function Admin() {
                 onChange={(e) => setEndDate(e.target.value)}
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               />
+            </div>
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-end border-t border-gray-100 pt-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Regular Days (official hours)</label>
+                <input
+                  type="text"
+                  value={dtrRegularDays}
+                  onChange={(e) => setDtrRegularDays(e.target.value)}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  placeholder="e.g. 8:00AM-12:00PM; 1:00-5:00PM"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Saturdays</label>
+                <input
+                  type="text"
+                  value={dtrSaturdays}
+                  onChange={(e) => setDtrSaturdays(e.target.value)}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  placeholder="Leave blank if none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Official-in-Charge Name <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={dtrInChargeName}
+                  onChange={(e) => setDtrInChargeName(e.target.value)}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  placeholder="e.g. Clifford Epis"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  In-Charge Position / Designation <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={dtrInChargePosition}
+                  onChange={(e) => setDtrInChargePosition(e.target.value)}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                  placeholder="e.g. HR Manager"
+                />
+              </div>
             </div>
             <button
               onClick={handleDownloadDTR}
@@ -903,6 +1053,8 @@ export function Admin() {
             </>
           )}
         </div>
+
+        <ConfirmDialog request={confirmReq} onClose={() => setConfirmReq(null)} />
       </div>
     )
   }
@@ -910,6 +1062,18 @@ export function Admin() {
   // Employee list view
   return (
     <div className="space-y-8 animate-fade-in">
+      {notice.text && (
+        <div className={`flex items-center gap-2.5 p-3 rounded-md text-xs sm:text-sm font-semibold ${
+          notice.type === 'error'
+            ? 'bg-rose-50 border border-rose-200 text-rose-800'
+            : 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+        }`}>
+          {notice.type === 'error'
+            ? <AlertCircle className="w-4 h-4 shrink-0" />
+            : <CheckCircle className="w-4 h-4 shrink-0" />}
+          <span>{notice.text}</span>
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Staff Management</h1>
@@ -919,11 +1083,14 @@ export function Admin() {
         </div>
         <button
           onClick={exportEmployeesToCSV}
-          className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-md font-bold text-xs sm:text-sm shadow-sm transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
-          title="Download complete employee directory in CSV format"
+          className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-4 py-2.5 rounded-lg font-bold text-xs sm:text-sm shadow-sm hover:shadow-md transition-all active:scale-[0.98] cursor-pointer self-start sm:self-auto border border-emerald-700/20"
+          title="Download styled Staff Directory Excel (.xls) report"
         >
           <FileSpreadsheet className="w-4 h-4" />
-          Export Staff Directory (CSV)
+          <span>Export Staff Directory (Excel)</span>
+          <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-extrabold">
+            {employees.length}
+          </span>
         </button>
       </div>
 
@@ -1359,6 +1526,8 @@ export function Admin() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog request={confirmReq} onClose={() => setConfirmReq(null)} />
     </div>
   )
 }

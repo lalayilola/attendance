@@ -254,56 +254,101 @@ export function isRecordLate(record, rawSchedule) {
   return totalMinutes > schedStart + 15
 }
 
+const SHIFT_SESSION_SLOTS = [
+  { key: 'morning', slot: 'morningRecord', label: 'Morning', endFallback: 12 * 60 },
+  { key: 'afternoon', slot: 'afternoonRecord', label: 'Afternoon', endFallback: 17 * 60 },
+  { key: 'night', slot: 'nightRecord', label: 'Night', endFallback: 5 * 60 }
+]
+
 /**
- * Computes undertime minutes for a given day's worked sessions against the staff's schedule.
+ * Single source of truth for a day's attendance shortfall.
+ *
+ * Undertime = scheduled shift minutes minus minutes actually worked:
+ *   - late starts and early departures both reduce worked minutes,
+ *   - an enabled shift with no scan that day contributes its full span,
+ *   - lunch breaks are never counted (shift windows exclude 12:00-1:00 PM),
+ *   - excused days (holiday/approved leave) and today's in-progress day
+ *     contribute nothing,
+ *   - open sessions without a Time Out contribute nothing measurable
+ *     (the Incomplete/In Progress badge covers them).
+ *
+ * Also returns tardiness minutes and unscanned shift labels for badges.
  */
-export function computeDayUndertimeMinutes(sessionsMap, rawSchedule) {
+export function computeDayShortfall(day, rawSchedule, { excused = false } = {}) {
   const s = normalizeSchedule(rawSchedule)
-  let totalUndertimeMins = 0
+  const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+  const isToday = day?.dateKey === todayKey
 
-  ;['MORNING', 'AFTERNOON', 'NIGHT'].forEach((sessionKey) => {
-    const rec = sessionsMap[sessionKey]
-    const shift = s[sessionKey.toLowerCase()]
-    if (!rec || !rec.time_in || !shift?.enabled) return
+  let undertimeMinutes = 0
+  let expectedMinutes = 0
+  let workedMinutes = 0
+  let lateMinutes = 0
+  const missingSessions = []
 
-    const schedStart = parseHHMMToMinutes(shift.start, 8 * 60)
-    let schedEnd = parseHHMMToMinutes(shift.end, 12 * 60)
-    if (schedEnd <= schedStart) schedEnd += 24 * 60 // overnight shift
+  SHIFT_SESSION_SLOTS.forEach(({ key, slot, label, endFallback }) => {
+    const shift = s[key]
+    if (!shift?.enabled) return
 
+    const schedStart = parseHHMMToMinutes(shift.start, key === 'morning' ? 8 * 60 : key === 'afternoon' ? 13 * 60 : 21 * 60)
+    let schedEnd = parseHHMMToMinutes(shift.end, endFallback)
+    if (schedEnd <= schedStart) schedEnd += 24 * 60 // overnight (night) shift
     const shiftLen = schedEnd - schedStart
-    let inMins = getManilaHourMinute(rec.time_in).totalMinutes
+    expectedMinutes += shiftLen
 
-    // Adjust early-morning times into overnight timeline
+    const rec = day?.[slot]
+    if (!rec || !rec.time_in) {
+      // Whole shift never scanned: full shortfall unless excused or still today
+      if (!excused && !isToday) {
+        undertimeMinutes += shiftLen
+        missingSessions.push(label)
+      }
+      return
+    }
+
+    let inMins = getManilaHourMinute(rec.time_in).totalMinutes
     if (schedEnd > 24 * 60 && inMins < schedStart - 180) {
       inMins += 24 * 60
     }
+    lateMinutes += Math.min(shiftLen, Math.max(0, inMins - schedStart))
 
-    const lateMins = Math.max(0, inMins - schedStart)
-
-    let earlyOutMins = 0
     if (rec.time_out) {
-      const diffHrs = (new Date(rec.time_out) - new Date(rec.time_in)) / (1000 * 60)
-      let outMins = getManilaHourMinute(rec.time_out).totalMinutes
-      if (schedEnd > 24 * 60 && (outMins < schedStart - 180 || diffHrs > 0 && outMins < inMins)) {
-        outMins += 24 * 60
-      }
-      earlyOutMins = Math.max(0, schedEnd - outMins)
+      const worked = (new Date(rec.time_out) - new Date(rec.time_in)) / 60000
+      const workedClamped = Math.max(0, worked)
+      workedMinutes += workedClamped
+      undertimeMinutes += Math.max(0, shiftLen - workedClamped)
     }
-
-    totalUndertimeMins += Math.min(shiftLen, lateMins + earlyOutMins)
   })
 
   return {
-    totalMinutes: totalUndertimeMins,
-    hours: Math.floor(totalUndertimeMins / 60),
-    minutes: totalUndertimeMins % 60
+    totalMinutes: Math.round(undertimeMinutes),
+    hours: Math.floor(undertimeMinutes / 60),
+    minutes: Math.round(undertimeMinutes) % 60,
+    expectedMinutes,
+    workedMinutes: Math.round(workedMinutes),
+    lateMinutes: Math.round(lateMinutes),
+    missingSessions
   }
+}
+
+/**
+ * Backwards-compatible wrapper: computes undertime from a sessions map keyed
+ * by MORNING / AFTERNOON / NIGHT. Semantics now match computeDayShortfall
+ * (shortfall vs schedule, including unscanned enabled shifts).
+ */
+export function computeDayUndertimeMinutes(sessionsMap, rawSchedule) {
+  return computeDayShortfall({
+    dateKey: undefined,
+    morningRecord: sessionsMap?.MORNING ?? null,
+    afternoonRecord: sessionsMap?.AFTERNOON ?? null,
+    nightRecord: sessionsMap?.NIGHT ?? null
+  }, rawSchedule)
 }
 
 /**
  * Computes day-level attendance status and badge label.
  * Distinguishes live "In Progress" scans today from past-day single/incomplete scans
  * (e.g., "Time In Only", "Time Out Only", "Incomplete (No Out)").
+ * Also reports late arrivals and undertime for filtering and badges.
  */
 export function computeDayAttendanceStatus(day, rawSchedule) {
   const s = normalizeSchedule(rawSchedule)
@@ -313,22 +358,23 @@ export function computeDayAttendanceStatus(day, rawSchedule) {
   const hasMissingOut = sessionRecs.some((r) => r.time_in && !r.time_out)
   const hasMissingIn = sessionRecs.some((r) => !r.time_in && r.time_out)
   const hasAnyCompleted = sessionRecs.some((r) => r.time_in && r.time_out)
+  const hasLateArrival = sessionRecs.some((r) => isRecordLate(r, rawSchedule))
 
   if (hasMissingOut || hasMissingIn) {
     if (day.dateKey === todayKey) {
       if (hasMissingIn && !hasAnyCompleted) {
-        return { status: 'incomplete', statusLabel: 'Time Out Only' }
+        return { status: 'incomplete', statusLabel: 'Time Out Only', late: hasLateArrival }
       }
-      return { status: 'in-progress', statusLabel: 'In Progress' }
+      return { status: 'in-progress', statusLabel: 'In Progress', late: hasLateArrival }
     }
 
     if (hasMissingOut && !hasAnyCompleted) {
-      return { status: 'incomplete', statusLabel: 'Time In Only' }
+      return { status: 'incomplete', statusLabel: 'Time In Only', late: hasLateArrival }
     }
     if (hasMissingIn && !hasAnyCompleted) {
-      return { status: 'incomplete', statusLabel: 'Time Out Only' }
+      return { status: 'incomplete', statusLabel: 'Time Out Only', late: hasLateArrival }
     }
-    return { status: 'incomplete', statusLabel: 'Incomplete (No Out)' }
+    return { status: 'incomplete', statusLabel: 'Incomplete (No Out)', late: hasLateArrival }
   }
 
   const done = []
@@ -350,5 +396,5 @@ export function computeDayAttendanceStatus(day, rawSchedule) {
     statusLabel = `${done[0]} Only`
   }
 
-  return { status: 'completed', statusLabel }
+  return { status: 'completed', statusLabel, late: hasLateArrival }
 }

@@ -221,6 +221,8 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
   const fileInputRef = useRef(null)
   const isStoppingRef = useRef(false)
   const isSubmittingRef = useRef(false)
+  const resultRef = useRef(null)
+  const autoResetTimerRef = useRef(null)
 
   // Request location permission & coordinates
   const requestLocation = () => {
@@ -261,15 +263,17 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
           setLocationError(err.message || 'Unable to retrieve location.')
         }
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
     )
   }
 
   // Sync initialMode & request location when modal opens
   useEffect(() => {
     if (isOpen) {
+      if (autoResetTimerRef.current) clearTimeout(autoResetTimerRef.current)
       setMode(initialMode || 'TIME IN')
       setResult(null)
+      resultRef.current = null
       setError('')
       setProcessing(false)
       setProcessingStatus('')
@@ -278,6 +282,7 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
       isSubmittingRef.current = false
       requestLocation()
     } else {
+      if (autoResetTimerRef.current) clearTimeout(autoResetTimerRef.current)
       stopCameraScanner()
     }
   }, [isOpen, initialMode])
@@ -327,7 +332,7 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
 
   // Handle Camera Startup & Teardown (only starts if location is granted)
   useEffect(() => {
-    if (!isOpen || activeTab !== 'camera' || result || !location) {
+    if (!isOpen || activeTab !== 'camera' || !location) {
       stopCameraScanner()
       return
     }
@@ -335,13 +340,13 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
     // Short delay to ensure container DOM is ready
     const timer = setTimeout(() => {
       startCameraScanner()
-    }, 250)
+    }, 50)
 
     return () => {
       clearTimeout(timer)
       stopCameraScanner()
     }
-  }, [isOpen, activeTab, facingMode, result, !!location])
+  }, [isOpen, activeTab, facingMode, !!location])
 
   const startCameraScanner = async () => {
     if (isStoppingRef.current) return
@@ -361,7 +366,7 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
       }
 
       const config = {
-        fps: 12,
+        fps: 20,
         qrbox: (viewfinderWidth, viewfinderHeight) => {
           const edge = Math.min(viewfinderWidth, viewfinderHeight) * 0.72
           return { width: Math.round(edge), height: Math.round(edge) }
@@ -454,15 +459,30 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
 
       if (data && data.success) {
         playBeep(true)
-        setResult({
+        const successRes = {
           ...data,
           location: data.location || locDisplay
-        })
-        await stopCameraScanner()
+        }
+        resultRef.current = successRes
+        setResult(successRes)
+
+        if (data.pin_required) {
+          window.dispatchEvent(new CustomEvent('pin-verification-updated'))
+        }
 
         if (onSuccess) {
           onSuccess(data)
         }
+
+        // Fast-turnaround: auto-clear result after 1.1s so next person can scan immediately
+        if (autoResetTimerRef.current) clearTimeout(autoResetTimerRef.current)
+        autoResetTimerRef.current = setTimeout(() => {
+          resultRef.current = null
+          setResult(null)
+          setError('')
+          setPreviewImage(null)
+          isSubmittingRef.current = false
+        }, 1100)
       } else {
         playBeep(false)
         const msg = data?.error || 'Attendance verification failed.'
@@ -484,7 +504,7 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
 
   // Continuous Camera Scan Frame Callback
   const handleCameraDecoded = async (decodedText) => {
-    if (isSubmittingRef.current || processing || result) return
+    if (isSubmittingRef.current || resultRef.current) return
     await submitAttendance(decodedText)
   }
 
@@ -532,10 +552,13 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
   }
 
   const handleResetForNextScan = () => {
+    if (autoResetTimerRef.current) clearTimeout(autoResetTimerRef.current)
+    resultRef.current = null
     setResult(null)
     setError('')
     setPreviewImage(null)
-    if (activeTab === 'camera') {
+    isSubmittingRef.current = false
+    if (activeTab === 'camera' && !cameraActive) {
       startCameraScanner()
     }
   }
@@ -652,11 +675,11 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
         {/* Main Scanner Container */}
         <div className="p-5 flex-1 overflow-y-auto">
           {/* Result Card Overlay */}
-          {result ? (
+          {result && (
             <div className="text-center py-3 space-y-4 animate-fade-in">
               <div className={`w-16 h-16 mx-auto rounded-lg flex items-center justify-center shadow-md ${
-                result.action === 'TIME IN' 
-                  ? 'bg-emerald-100 text-emerald-700 border border-emerald-300' 
+                result.action === 'TIME IN'
+                  ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
                   : 'bg-blue-100 text-blue-700 border border-blue-300'
               }`}>
                 <CheckCircle className="w-10 h-10" />
@@ -664,11 +687,15 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
 
               <div>
                 <span className={`inline-block px-2.5 py-1 rounded text-xs font-bold tracking-wider uppercase mb-1.5 ${
-                  result.action === 'TIME IN'
+                  result.pin_required
                     ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-blue-100 text-blue-800'
+                    : result.action === 'TIME IN'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-blue-100 text-blue-800'
                 }`}>
-                  {result.session ? `${result.session} ` : ''}{result.action} RECORDED
+                  {result.pin_required
+                    ? `${result.action} SCAN SUCCESSFUL`
+                    : `${result.session ? `${result.session} ` : ''}${result.action} RECORDED`}
                 </span>
                 <h4 className="text-xl sm:text-2xl font-black text-gray-900">{result.name || 'Employee'}</h4>
                 <p className="text-xs text-gray-500 mt-0.5">{result.message}</p>
@@ -720,20 +747,22 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
               <div className="flex gap-2.5 pt-2">
                 <button
                   onClick={handleResetForNextScan}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-md font-bold text-xs sm:text-sm transition-colors"
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-bold text-xs sm:text-sm transition-colors"
                 >
                   <RefreshCw size={15} />
-                  Scan Another
+                  Next Person Now
                 </button>
                 <button
                   onClick={handleClose}
-                  className="flex-1 py-2.5 px-3 bg-primary-600 hover:bg-primary-700 text-white rounded-md font-bold text-xs sm:text-sm shadow-sm transition-colors"
+                  className="flex-1 py-2.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-md font-bold text-xs sm:text-sm transition-colors"
                 >
                   Done
                 </button>
               </div>
             </div>
-          ) : !location ? (
+          )}
+
+          {!location ? (
             /* Location Permission Screen (Enforced before scanning) */
             <div className="py-6 px-3 sm:px-4 text-center space-y-4 animate-fade-in">
               <div className={`w-16 h-16 mx-auto rounded-full flex items-center justify-center shadow-inner ${
@@ -802,7 +831,7 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
               </div>
             </div>
           ) : (
-            <>
+            <div className={result ? 'hidden' : ''}>
               {/* Verified Location Banner */}
               <div className="mb-3 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-md flex items-center justify-between text-xs text-emerald-900 shadow-sm animate-fade-in">
                 <div className="flex items-center gap-2 min-w-0">
@@ -820,9 +849,9 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
                 )}
               </div>
 
-              {/* Camera Scanner View */}
+              {/* Camera Scanner View (kept mounted while open on camera tab for instant next-person reset) */}
               {activeTab === 'camera' && (
-                <div className="space-y-3">
+                <div className={`space-y-3 ${result ? 'hidden' : ''}`}>
                   <div className="relative bg-black rounded-md overflow-hidden aspect-square flex items-center justify-center shadow-inner">
                     {/* Html5Qrcode Reader Mount Target */}
                     <div id="qr-reader-modal" className="w-full h-full"></div>
@@ -973,7 +1002,7 @@ export function QRScannerModal({ isOpen, onClose, initialMode = 'TIME IN', onSuc
                   Target: <strong className={isTimeInMode ? 'text-emerald-600' : 'text-rose-600'}>{mode}</strong>
                 </span>
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>

@@ -13,12 +13,66 @@ ALTER TABLE public.attendance_records
   ADD COLUMN IF NOT EXISTS session_type TEXT,
   ADD COLUMN IF NOT EXISTS is_offline_sync BOOLEAN DEFAULT FALSE;
 
+-- 2b. App settings table (e.g., Admin toggle for Scan PIN verification)
+CREATE TABLE IF NOT EXISTS public.app_settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+INSERT INTO public.app_settings (key, value)
+VALUES ('require_scan_pin', 'false'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone authenticated can read app_settings" ON public.app_settings;
+CREATE POLICY "Anyone authenticated can read app_settings"
+  ON public.app_settings FOR SELECT
+  TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Admins can manage app_settings" ON public.app_settings;
+CREATE POLICY "Admins can manage app_settings"
+  ON public.app_settings FOR ALL
+  TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'));
+
+-- 2c. Pending 4-digit PIN verifications table
+CREATE TABLE IF NOT EXISTS public.pending_pin_verifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_name TEXT,
+  department TEXT,
+  qr_token TEXT NOT NULL,
+  action TEXT NOT NULL,
+  pin_code TEXT NOT NULL,
+  scanned_at TIMESTAMPTZ NOT NULL,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  location_name TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  verified_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.pending_pin_verifications ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Admins can view and manage all PIN verifications" ON public.pending_pin_verifications;
+CREATE POLICY "Admins can view and manage all PIN verifications"
+  ON public.pending_pin_verifications FOR ALL
+  TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'));
+
 -- 3. Drop previous record_attendance signatures cleanly
 DROP FUNCTION IF EXISTS public.record_attendance(TEXT) CASCADE;
 DROP FUNCTION IF EXISTS public.record_attendance(TEXT, DOUBLE PRECISION, DOUBLE PRECISION) CASCADE;
 DROP FUNCTION IF EXISTS public.record_attendance(TEXT, DOUBLE PRECISION, DOUBLE PRECISION, TEXT) CASCADE;
 DROP FUNCTION IF EXISTS public.record_attendance(TEXT, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, TEXT) CASCADE;
 DROP FUNCTION IF EXISTS public.record_attendance(TEXT, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, TEXT, TIMESTAMP WITH TIME ZONE) CASCADE;
+DROP FUNCTION IF EXISTS public.record_attendance(TEXT, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, TEXT, TIMESTAMP WITH TIME ZONE, BOOLEAN) CASCADE;
 
 -- 4. Create updated record_attendance RPC function
 CREATE OR REPLACE FUNCTION public.record_attendance(
@@ -27,7 +81,8 @@ CREATE OR REPLACE FUNCTION public.record_attendance(
   p_longitude DOUBLE PRECISION DEFAULT NULL,
   p_action TEXT DEFAULT NULL,
   p_location_name TEXT DEFAULT NULL,
-  p_scanned_at TIMESTAMP WITH TIME ZONE DEFAULT NULL
+  p_scanned_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+  p_pin_bypass BOOLEAN DEFAULT FALSE
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -76,10 +131,13 @@ DECLARE
   v_dup_action TEXT;
   v_dup_session TEXT;
   v_dup_time TIMESTAMP WITH TIME ZONE;
+  v_require_pin BOOLEAN := FALSE;
+  v_pin_code TEXT;
+  v_user_dept TEXT;
 BEGIN
   -- Resolve authoritative timestamp (preserve offline scan timestamp if valid & not future-skewed)
   IF p_scanned_at IS NOT NULL THEN
-    v_is_offline := TRUE;
+    v_is_offline := NOT p_pin_bypass;
     IF p_scanned_at > NOW() + INTERVAL '5 minutes' THEN
       v_current_time := NOW();
     ELSE
@@ -88,6 +146,11 @@ BEGIN
   ELSE
     v_current_time := NOW();
   END IF;
+
+  SELECT COALESCE((value::text)::boolean, FALSE)
+  INTO v_require_pin
+  FROM public.app_settings
+  WHERE key = 'require_scan_pin';
 
   -- Asia/Manila (UTC+8) local time
   v_ph_time := (v_current_time AT TIME ZONE 'Asia/Manila');
@@ -267,6 +330,45 @@ BEGIN
       );
     END IF;
 
+    -- Require 4-digit PIN verification if enabled by Admin
+    IF COALESCE(v_require_pin, FALSE) AND NOT p_pin_bypass THEN
+      SELECT department INTO v_user_dept FROM public.profiles WHERE id = v_user_id;
+
+      UPDATE public.pending_pin_verifications
+      SET status = 'expired'
+      WHERE user_id = v_user_id AND status = 'pending';
+
+      -- Guarantee a unique 4-digit PIN not currently active for any other staff member
+      LOOP
+        v_pin_code := LPAD((FLOOR(RANDOM() * 10000))::INT::TEXT, 4, '0');
+        EXIT WHEN NOT EXISTS (
+          SELECT 1 FROM public.pending_pin_verifications
+          WHERE status = 'pending' AND pin_code = v_pin_code
+        );
+      END LOOP;
+
+      INSERT INTO public.pending_pin_verifications (
+        user_id, user_name, department, qr_token, action, pin_code,
+        scanned_at, latitude, longitude, location_name, status
+      ) VALUES (
+        v_user_id, v_user_name, COALESCE(v_user_dept, ''), p_qr_token, 'TIME OUT', v_pin_code,
+        v_current_time, p_latitude, p_longitude, v_location_name, 'pending'
+      );
+
+      RETURN jsonb_build_object(
+        'success', true,
+        'pin_required', true,
+        'status', 'pending_pin',
+        'action', 'TIME OUT',
+        'session', v_open_session,
+        'name', v_user_name,
+        'location', v_location_name,
+        'timestamp', v_current_time,
+        'user_id', v_user_id,
+        'message', 'Scan successful! Ask Admin for your 4-digit PIN to record attendance on the website.'
+      );
+    END IF;
+
     UPDATE public.attendance_records
     SET time_out = v_current_time,
         time_out_latitude = p_latitude,
@@ -291,9 +393,22 @@ BEGIN
 
   -- No open session found -> cannot TIME OUT
   IF v_target_action = 'TIME OUT' THEN
+    IF EXISTS (
+      SELECT 1 FROM public.attendance_records
+      WHERE user_id = v_user_id
+        AND (time_in AT TIME ZONE 'Asia/Manila')::date = v_today
+        AND time_out IS NOT NULL
+    ) THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'name', v_user_name,
+        'error', 'Attendance already timed out for this session today.'
+      );
+    END IF;
     RETURN jsonb_build_object(
       'success', false,
-      'error', 'Cannot Time Out: No active Time In session found.'
+      'name', v_user_name,
+      'error', 'Cannot Time Out: Please Time In first.'
     );
   END IF;
 
@@ -389,6 +504,45 @@ BEGIN
     );
   END IF;
 
+  -- Require 4-digit PIN verification if enabled by Admin
+  IF COALESCE(v_require_pin, FALSE) AND NOT p_pin_bypass THEN
+    SELECT department INTO v_user_dept FROM public.profiles WHERE id = v_user_id;
+
+    UPDATE public.pending_pin_verifications
+    SET status = 'expired'
+    WHERE user_id = v_user_id AND status = 'pending';
+
+    -- Guarantee a unique 4-digit PIN not currently active for any other staff member
+    LOOP
+      v_pin_code := LPAD((FLOOR(RANDOM() * 10000))::INT::TEXT, 4, '0');
+      EXIT WHEN NOT EXISTS (
+        SELECT 1 FROM public.pending_pin_verifications
+        WHERE status = 'pending' AND pin_code = v_pin_code
+      );
+    END LOOP;
+
+    INSERT INTO public.pending_pin_verifications (
+      user_id, user_name, department, qr_token, action, pin_code,
+      scanned_at, latitude, longitude, location_name, status
+    ) VALUES (
+      v_user_id, v_user_name, COALESCE(v_user_dept, ''), p_qr_token, 'TIME IN', v_pin_code,
+      v_current_time, p_latitude, p_longitude, v_location_name, 'pending'
+    );
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'pin_required', true,
+      'status', 'pending_pin',
+      'action', 'TIME IN',
+      'session', v_new_session,
+      'name', v_user_name,
+      'location', v_location_name,
+      'timestamp', v_current_time,
+      'user_id', v_user_id,
+      'message', 'Scan successful! Ask Admin for your 4-digit PIN to record attendance on the website.'
+    );
+  END IF;
+
   -- Insert new Time In record
   INSERT INTO public.attendance_records (
     user_id, time_in, time_in_latitude, time_in_longitude, time_in_location, session_type, is_offline_sync
@@ -411,4 +565,83 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.record_attendance(TEXT, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, TEXT, TIMESTAMP WITH TIME ZONE) TO anon, authenticated;
+-- 5. Safe RPC for Staff to check their pending PIN verifications (does NOT expose pin_code)
+CREATE OR REPLACE FUNCTION public.get_my_pending_pin_verifications()
+RETURNS TABLE (
+  id UUID,
+  action TEXT,
+  scanned_at TIMESTAMPTZ,
+  location_name TEXT,
+  status TEXT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT p.id, p.action, p.scanned_at, p.location_name, p.status
+  FROM public.pending_pin_verifications p
+  WHERE p.user_id = auth.uid()
+    AND p.status = 'pending'
+    AND p.created_at >= NOW() - INTERVAL '12 hours'
+  ORDER BY p.created_at DESC
+  LIMIT 1;
+END;
+$$;
+
+-- 6. RPC for Staff to submit 4-digit PIN and commit attendance using exact scanned_at timestamp
+CREATE OR REPLACE FUNCTION public.verify_attendance_pin(
+  p_verification_id UUID,
+  p_pin_code TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_row public.pending_pin_verifications%ROWTYPE;
+  v_res JSONB;
+BEGIN
+  SELECT * INTO v_row
+  FROM public.pending_pin_verifications
+  WHERE id = p_verification_id
+    AND user_id = auth.uid()
+    AND status = 'pending';
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'Verification request not found or already completed.'
+    );
+  END IF;
+
+  IF TRIM(COALESCE(p_pin_code, '')) <> v_row.pin_code THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'Incorrect 4-digit PIN. Please ask the Admin for your PIN and try again.'
+    );
+  END IF;
+
+  v_res := public.record_attendance(
+    v_row.qr_token,
+    v_row.latitude,
+    v_row.longitude,
+    v_row.action,
+    v_row.location_name,
+    v_row.scanned_at,
+    TRUE
+  );
+
+  IF COALESCE((v_res->>'success')::boolean, FALSE) THEN
+    UPDATE public.pending_pin_verifications
+    SET status = 'verified', verified_at = NOW()
+    WHERE id = v_row.id;
+  END IF;
+
+  RETURN v_res;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.record_attendance(TEXT, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, TEXT, TIMESTAMP WITH TIME ZONE, BOOLEAN) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_my_pending_pin_verifications() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.verify_attendance_pin(UUID, TEXT) TO authenticated;
