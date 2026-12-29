@@ -36,6 +36,7 @@ import {
 } from '../utils/attendanceDays'
 import { fetchDepartmentByName } from '../utils/departments'
 import { CorrectionRequestModal } from '../components/CorrectionRequestModal'
+import { PageHeader } from '../components/ui'
 
 export function History() {
   const { profile } = useAuth()
@@ -711,25 +712,18 @@ export function History() {
   const totalPages = Math.ceil(filteredDays.length / itemsPerPage)
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-fade-in">
-      {/* Header */}
-      <div>
-        <div className="flex items-center gap-2">
-          {isAdmin && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200 uppercase tracking-wider">
-              <Shield size={12} /> Admin Mode
-            </span>
-          )}
-        </div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight mt-1">
-          {isAdmin ? 'Staff Attendance History' : 'My Attendance History'}
-        </h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-1">
-          {isAdmin
+    <div className="space-y-5 animate-fade-in">
+      {/* Unified Sub-Header */}
+      <PageHeader
+        badge={isAdmin ? 'Administrator Portal' : 'Employee Portal'}
+        badgeIcon={isAdmin ? Shield : undefined}
+        title={isAdmin ? 'Staff Attendance History' : 'My Attendance History'}
+        subtitle={
+          isAdmin
             ? 'Overall municipality staff attendance records with Morning (AM) and Afternoon (PM) sessions'
-            : 'Daily Morning & Afternoon attendance records with Philippine Standard Time'}
-        </p>
-      </div>
+            : 'Daily Morning & Afternoon attendance records with Philippine Standard Time'
+        }
+      />
 
       {notice.text && (
         <div className={`flex items-center gap-2.5 p-3 rounded-md text-xs sm:text-sm font-semibold ${

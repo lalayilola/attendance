@@ -178,6 +178,7 @@ export function MyQR() {
     <div className="space-y-5 animate-fade-in">
       <div className="print:hidden">
         <PageHeader
+          badge="Employee Portal"
           title="My QR Code"
           subtitle="Present this code at the attendance terminal or mobile scanner to record Time In / Time Out"
           actions={

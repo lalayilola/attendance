@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { PageHeader } from '../components/ui'
 import {
   PlaneTakeoff,
   CalendarPlus,
@@ -14,7 +15,6 @@ import {
   Plus,
   Shield,
   AlertCircle,
-  RefreshCw,
   User as UserIcon
 } from 'lucide-react'
 import {
@@ -324,57 +324,38 @@ export function AdminOperations() {
 
   return (
     <div className="space-y-4 sm:space-y-5 animate-fade-in">
-      {/* Header */}
-      <div className="ui-card border-l-4 border-l-primary-700 px-4 py-3.5 sm:px-5 sm:py-4">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="min-w-0">
-            <span className="ui-badge bg-primary-50 border-primary-200 text-primary-700">
-              <Shield size={11} /> Administrator Portal
-            </span>
-            <h1 className="ui-page-title mt-1.5">
-              Leaves, Holidays & Corrections
-            </h1>
-            <p className="ui-page-subtitle">
-              Approve excused absences, declare non-working days, and review staff time corrections with a full audit trail
-            </p>
-            <div className="flex flex-wrap gap-1.5 mt-2.5">
-              <span className={`ui-badge tabular-nums ${
-                pendingLeaves.length > 0
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : 'bg-slate-100 text-slate-600 border-slate-200'
-              }`}>
-                {pendingLeaves.length} leave request{pendingLeaves.length !== 1 ? 's' : ''} pending
-              </span>
-              <span className={`ui-badge tabular-nums ${
-                pendingCorrections.length > 0
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : 'bg-slate-100 text-slate-600 border-slate-200'
-              }`}>
-                {pendingCorrections.length} correction{pendingCorrections.length !== 1 ? 's' : ''} pending
-              </span>
-              <span className={`ui-badge tabular-nums ${
-                pendingPins.length > 0
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : 'bg-slate-100 text-slate-600 border-slate-200'
-              }`}>
-                {pendingPins.length} scan PIN{pendingPins.length !== 1 ? 's' : ''} pending
-              </span>
-              <span className="ui-badge tabular-nums bg-slate-100 text-slate-600 border-slate-200">
-                {holidays.length} holiday{holidays.length !== 1 ? 's' : ''} declared
-              </span>
-            </div>
-          </div>
-          <button
-            onClick={loadAll}
-            disabled={loading}
-            className="ui-btn ui-btn-secondary ui-btn-sm self-start md:self-auto"
-            title="Reload data"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        </div>
-      </div>
+      {/* Unified Sub-Header */}
+      <PageHeader
+        badge="Administrator Portal"
+        badgeIcon={Shield}
+        title="Leaves, Holidays & Corrections"
+        subtitle="Approve excused absences, declare non-working days, and review staff time corrections with a full audit trail"
+      >
+        <span className={`ui-badge tabular-nums ${
+          pendingLeaves.length > 0
+            ? 'bg-amber-50 text-amber-800 border-amber-200'
+            : 'bg-slate-100 text-slate-600 border-slate-200'
+        }`}>
+          {pendingLeaves.length} leave request{pendingLeaves.length !== 1 ? 's' : ''} pending
+        </span>
+        <span className={`ui-badge tabular-nums ${
+          pendingCorrections.length > 0
+            ? 'bg-amber-50 text-amber-800 border-amber-200'
+            : 'bg-slate-100 text-slate-600 border-slate-200'
+        }`}>
+          {pendingCorrections.length} correction{pendingCorrections.length !== 1 ? 's' : ''} pending
+        </span>
+        <span className={`ui-badge tabular-nums ${
+          pendingPins.length > 0
+            ? 'bg-amber-50 text-amber-800 border-amber-200'
+            : 'bg-slate-100 text-slate-600 border-slate-200'
+        }`}>
+          {pendingPins.length} scan PIN{pendingPins.length !== 1 ? 's' : ''} pending
+        </span>
+        <span className="ui-badge tabular-nums bg-slate-100 text-slate-600 border-slate-200">
+          {holidays.length} holiday{holidays.length !== 1 ? 's' : ''} declared
+        </span>
+      </PageHeader>
 
       {notice.text && (
         <div className={`flex items-center gap-2 p-3 rounded-md text-xs font-semibold ${

@@ -1,11 +1,47 @@
-export function PageHeader({ title, subtitle, actions, className = '' }) {
+import { StatusBadge } from './StatusBadge'
+
+/**
+ * Unified municipal portal sub-header card used across every page.
+ * Matches the Dashboard header pattern: white card + left primary accent rule,
+ * optional portal badge, title, subtitle, extra inline metadata/chips, and right-side actions.
+ */
+export function PageHeader({
+  title,
+  subtitle,
+  badge,
+  badgeIcon: BadgeIcon,
+  badgeStatus = 'primary',
+  meta,
+  actions,
+  children,
+  className = '',
+}) {
   return (
-    <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200 ${className}`}>
-      <div className="min-w-0">
-        <h1 className="ui-page-title">{title}</h1>
-        {subtitle && <p className="ui-page-subtitle">{subtitle}</p>}
+    <div className={`ui-card border-l-4 border-l-primary-700 px-4 py-4 sm:px-5 ${className}`}>
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3.5">
+        <div className="min-w-0">
+          {(badge || meta) && (
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              {badge && (
+                <StatusBadge status={badgeStatus} icon={BadgeIcon}>
+                  {badge}
+                </StatusBadge>
+              )}
+              {meta && (
+                <span className="text-xs text-slate-500 font-medium">{meta}</span>
+              )}
+            </div>
+          )}
+          <h1 className="ui-page-title">{title}</h1>
+          {subtitle && <p className="ui-page-subtitle">{subtitle}</p>}
+          {children && <div className="flex flex-wrap items-center gap-1.5 mt-2.5">{children}</div>}
+        </div>
+        {actions && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start md:self-center">
+            {actions}
+          </div>
+        )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   )
 }

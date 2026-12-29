@@ -193,17 +193,14 @@ export function Profile() {
   return (
     <div className="space-y-5 animate-fade-in max-w-4xl mx-auto">
       <PageHeader
+        badge={profile?.role === 'admin' ? 'Administrator Portal' : 'Employee Portal'}
+        badgeIcon={profile?.role === 'admin' ? Shield : undefined}
         title="Profile Settings"
         subtitle="Manage your personal details, office assignment, and account security"
         actions={
-          <div className="flex items-center gap-2">
-            <StatusBadge status={profile?.role === 'admin' ? 'primary' : 'neutral'} icon={profile?.role === 'admin' ? Shield : User}>
-              {profile?.role === 'admin' ? 'Administrator' : 'Employee'}
-            </StatusBadge>
-            <StatusBadge status={profile?.status === 'approved' ? 'approved' : 'pending'}>
-              {profile?.status === 'approved' ? 'Approved' : 'Pending'}
-            </StatusBadge>
-          </div>
+          <StatusBadge status={profile?.status === 'approved' ? 'approved' : 'pending'}>
+            {profile?.status === 'approved' ? 'Approved' : 'Pending'}
+          </StatusBadge>
         }
       />
 

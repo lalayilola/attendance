@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { generateDTRPDF } from '../utils/generateDTRPDF'
 import { downloadStyledExcel } from '../utils/excelExport'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { PageHeader } from '../components/ui'
 import { fetchDepartments, fetchDepartmentByName } from '../utils/departments'
 import {
   SCHEDULE_PRESETS,
@@ -20,7 +21,7 @@ import {
   CheckCircle, AlertCircle, TrendingUp, FileText, Building2,
   Phone, ArrowLeft, Clock as ClockIcon, UserCheck, Hourglass,
   Sun, Sunset, Moon, Trash2, Edit3, FileSpreadsheet, X, CheckSquare, Square,
-  MapPin, UserPlus, KeyRound
+  MapPin, Shield, UserPlus, KeyRound
 } from 'lucide-react'
 
 export function Admin() {
@@ -1131,7 +1132,7 @@ export function Admin() {
 
   // Employee list view
   return (
-    <div className="space-y-8 animate-fade-in">
+    <div className="space-y-5 animate-fade-in">
       {notice.text && (
         <div className={`flex items-center gap-2.5 p-3 rounded-md text-xs sm:text-sm font-semibold ${
           notice.type === 'error'
@@ -1144,25 +1145,25 @@ export function Admin() {
           <span>{notice.text}</span>
         </div>
       )}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Staff Management</h1>
-          <p className="text-gray-500 text-xs sm:text-sm mt-0.5">
-            Oversee municipal employees, review roles, and approve registrations
-          </p>
-        </div>
-        <button
-          onClick={exportEmployeesToCSV}
-          className="ui-btn ui-btn-success self-start sm:self-auto"
-          title="Download styled Staff Directory Excel (.xls) report"
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>Export Staff Directory (Excel)</span>
-          <span className="px-1.5 py-0.5 rounded bg-white/20 text-[11px] font-semibold tabular-nums">
-            {employees.length}
-          </span>
-        </button>
-      </div>
+      <PageHeader
+        badge="Administrator Portal"
+        badgeIcon={Shield}
+        title="Staff Management"
+        subtitle="Oversee municipal employees, review roles, and approve registrations"
+        actions={
+          <button
+            onClick={exportEmployeesToCSV}
+            className="ui-btn ui-btn-success"
+            title="Download styled Staff Directory Excel (.xls) report"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Export Staff Directory (Excel)</span>
+            <span className="px-1.5 py-0.5 rounded bg-white/20 text-[11px] font-semibold tabular-nums">
+              {employees.length}
+            </span>
+          </button>
+        }
+      />
 
       {/* Direct Administrator Creation */}
       <div className="bg-white rounded-lg shadow-sm border border-purple-200 p-5 sm:p-6">
