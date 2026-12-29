@@ -158,19 +158,24 @@ export function Register() {
                         </select>
                       </div>
                     ) : (
-                      <div className="relative">
-                        <Building2 size={14} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <Input
-                          id="department"
-                          type="text"
-                          autoCapitalize="words"
-                          value={department}
-                          onChange={(e) => setDepartment(capitalizeWords(e.target.value))}
-                          required
-                          className="pl-9"
-                          placeholder="e.g. Treasury Office"
-                        />
-                      </div>
+                      <>
+                        <div className="relative">
+                          <Building2 size={14} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Input
+                            id="department"
+                            type="text"
+                            autoCapitalize="words"
+                            value={department}
+                            onChange={(e) => setDepartment(capitalizeWords(e.target.value))}
+                            required
+                            className="pl-9"
+                            placeholder="e.g. Treasury Office"
+                          />
+                        </div>
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          Departments list unavailable (not loaded or none declared yet) — type it for now; the dropdown activates automatically once the admin departments are reachable.
+                        </p>
+                      </>
                     )}
                   </FormField>
 
