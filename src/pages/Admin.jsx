@@ -205,32 +205,51 @@ export function Admin() {
 
   const rejectOrDeleteEmployee = (emp, e) => {
     if (e) e.stopPropagation()
+    if (emp.id === adminProfile?.id) {
+      flash('You cannot delete your own currently signed-in administrator account.', 'error')
+      return
+    }
     const isPending = emp.status !== 'approved'
+    const isTargetAdmin = emp.role === 'admin'
     setConfirmReq({
-      title: isPending ? 'Reject Pending Registration' : 'Delete Employee Account',
+      title: isPending
+        ? 'Reject Pending Registration'
+        : isTargetAdmin
+          ? 'Permanently Delete Administrator Account'
+          : 'Permanently Delete Employee Account',
       message: isPending
-        ? `Reject and delete the pending registration for "${emp.full_name}"?`
-        : `Delete the employee account for "${emp.full_name}"? All associated attendance records will also be deleted.`,
-      confirmLabel: isPending ? 'Reject & Delete' : 'Delete Account',
+        ? `Reject and permanently delete the pending registration for "${emp.full_name}" from Supabase (including login credentials)?`
+        : isTargetAdmin
+          ? `Permanently delete the administrator account for "${emp.full_name}" from Supabase (including login credentials)? This action cannot be undone.`
+          : `Permanently delete the employee account for "${emp.full_name}" from Supabase (including login credentials and all attendance records)? This action cannot be undone.`,
+      confirmLabel: isPending ? 'Reject & Delete' : 'Delete Permanently',
       tone: 'danger',
       onConfirm: async () => {
         try {
-          const { error } = await supabase
-            .from('profiles')
-            .delete()
-            .eq('id', emp.id)
+          const { data, error } = await supabase.rpc('admin_delete_user', {
+            p_user_id: emp.id
+          })
 
-          if (error) throw error
+          if (error) {
+            if (error.code === 'PGRST202' || String(error.message).includes('admin_delete_user')) {
+              throw new Error('Permanent delete SQL is not installed yet. Please run supabase/delete_user_permanently.sql in Supabase SQL Editor.')
+            }
+            throw error
+          }
+
+          if (!data?.success) {
+            throw new Error(data?.error || 'Could not permanently delete account.')
+          }
 
           setEmployees(prev => prev.filter(p => p.id !== emp.id))
           setSelectedIds(prev => prev.filter(id => id !== emp.id))
           if (selectedEmployee?.id === emp.id) {
             setSelectedEmployee(null)
           }
-          flash(`Removed "${emp.full_name}"${isPending ? ' (pending registration rejected)' : ' and their attendance records'}.`)
+          flash(`Permanently deleted "${emp.full_name}" from Supabase${isPending ? ' (pending registration rejected)' : ' including login credentials and attendance records'}.`)
         } catch (error) {
-          console.error('Error deleting employee:', error)
-          flash('Failed to delete employee: ' + (error.message || 'Unknown error'), 'error')
+          console.error('Error deleting account:', error)
+          flash('Failed to delete account: ' + (error.message || 'Unknown error'), 'error')
         }
       }
     })
@@ -284,27 +303,41 @@ export function Admin() {
 
   const handleBulkReject = () => {
     if (selectedIds.length === 0) return
-    const count = selectedIds.length
+    const targetIds = selectedIds.filter(id => id !== adminProfile?.id)
+    if (targetIds.length === 0) {
+      flash('You cannot delete your own currently signed-in administrator account.', 'error')
+      return
+    }
+    const skippedSelf = targetIds.length !== selectedIds.length
+    const count = targetIds.length
     setConfirmReq({
-      title: 'Reject & Delete Selected Accounts',
-      message: `Reject and delete ${count} selected account${count > 1 ? 's' : ''}? This action cannot be undone.`,
-      confirmLabel: `Delete ${count} Account${count > 1 ? 's' : ''}`,
+      title: 'Permanently Delete Selected Accounts',
+      message: `Permanently delete ${count} selected account${count > 1 ? 's' : ''} from Supabase (including login credentials and attendance records)?${skippedSelf ? ' Your own signed-in admin account will be skipped.' : ''} This action cannot be undone.`,
+      confirmLabel: `Delete ${count} Permanently`,
       tone: 'danger',
       onConfirm: async () => {
         try {
-          const { error } = await supabase
-            .from('profiles')
-            .delete()
-            .in('id', selectedIds)
+          const { data, error } = await supabase.rpc('admin_delete_users', {
+            p_user_ids: targetIds
+          })
 
-          if (error) throw error
+          if (error) {
+            if (error.code === 'PGRST202' || String(error.message).includes('admin_delete_users')) {
+              throw new Error('Permanent delete SQL is not installed yet. Please run supabase/delete_user_permanently.sql in Supabase SQL Editor.')
+            }
+            throw error
+          }
 
-          setEmployees(prev => prev.filter(p => !selectedIds.includes(p.id)))
+          if (!data?.success) {
+            throw new Error(data?.error || 'Could not permanently delete selected accounts.')
+          }
+
+          setEmployees(prev => prev.filter(p => !targetIds.includes(p.id)))
           setSelectedIds([])
-          if (selectedEmployee && selectedIds.includes(selectedEmployee.id)) {
+          if (selectedEmployee && targetIds.includes(selectedEmployee.id)) {
             setSelectedEmployee(null)
           }
-          flash(`Successfully removed ${count} account${count > 1 ? 's' : ''}.`)
+          flash(`Permanently deleted ${data.deleted ?? count} account${(data.deleted ?? count) > 1 ? 's' : ''} from Supabase.${skippedSelf ? ' (Your own account was skipped.)' : ''}`)
         } catch (error) {
           console.error('Bulk delete error:', error)
           flash('Failed to bulk delete: ' + (error.message || 'Unknown error'), 'error')
