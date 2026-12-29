@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Eye, EyeOff, Building2, Briefcase, ShieldCheck } from 'lucide-react'
-import { AlertBanner, Button, FormField, Input } from '../components/ui'
+import { AlertBanner, Button, FormField, Input, Select } from '../components/ui'
 import { fetchDepartments } from '../utils/departments'
+import { EMPLOYMENT_STATUS_OPTIONS } from '../utils/employmentStatus'
 
 export function Register() {
   const [fullName, setFullName] = useState('')
   const [gender, setGender] = useState('')
+  const [employmentStatus, setEmploymentStatus] = useState('')
   const [department, setDepartment] = useState('')
   const [position, setPosition] = useState('')
   const [email, setEmail] = useState('')
@@ -40,6 +42,11 @@ export function Register() {
       return
     }
 
+    if (!employmentStatus) {
+      setError('Please select your Employment Status')
+      return
+    }
+
     if (password !== confirmPassword) {
       setError('Passwords do not match')
       return
@@ -53,7 +60,7 @@ export function Register() {
     setLoading(true)
 
     try {
-      const { error } = await signUp(email, password, fullName.trim(), department.trim(), position.trim(), gender)
+      const { error } = await signUp(email, password, fullName.trim(), department.trim(), position.trim(), gender, employmentStatus)
       if (error) throw error
       setSuccess(true)
       setTimeout(() => {
@@ -137,6 +144,20 @@ export function Register() {
                       </button>
                     ))}
                   </div>
+                </FormField>
+
+                <FormField label="Employment Status" htmlFor="employmentStatus" required>
+                  <Select
+                    id="employmentStatus"
+                    value={employmentStatus}
+                    onChange={(e) => setEmploymentStatus(e.target.value)}
+                    required
+                  >
+                    <option value="">-- Select employment status --</option>
+                    {EMPLOYMENT_STATUS_OPTIONS.map((status) => (
+                      <option key={status} value={status}>{status}</option>
+                    ))}
+                  </Select>
                 </FormField>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

@@ -90,7 +90,7 @@ export function AuthProvider({ children }) {
     }
   }
 
-  const signUp = async (email, password, fullName, department = '', position = '', gender = '') => {
+  const signUp = async (email, password, fullName, department = '', position = '', gender = '', employmentStatus = '') => {
     // First, sign up the user with email confirmation disabled
     const { data, error } = await supabase.auth.signUp({
       email,
@@ -101,6 +101,7 @@ export function AuthProvider({ children }) {
           department: department,
           position: position,
           gender: gender,
+          employment_status: employmentStatus,
         },
         emailRedirectTo: undefined,
       },
@@ -123,14 +124,15 @@ export function AuthProvider({ children }) {
         department: department || '',
         position: position || '',
         gender: gender || '',
+        employment_status: employmentStatus || '',
       }
 
       let { error: profileError } = await supabase
         .from('profiles')
         .insert(profilePayload)
 
-      // Fallback in case department/position/gender columns haven't been added to PostgreSQL yet
-      if (profileError && (profileError.message?.includes('department') || profileError.message?.includes('position') || profileError.message?.includes('gender') || profileError.code === 'PGRST204')) {
+      // Fallback in case optional columns haven't been added to PostgreSQL yet
+      if (profileError && (profileError.message?.includes('department') || profileError.message?.includes('position') || profileError.message?.includes('gender') || profileError.message?.includes('employment_status') || profileError.code === 'PGRST204')) {
         const fallbackPayload = {
           id: data.user.id,
           full_name: fullName,

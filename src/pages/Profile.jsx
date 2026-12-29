@@ -303,6 +303,19 @@ export function Profile() {
               </FormField>
             </div>
 
+            <FormField
+              label="Employment Status"
+              htmlFor="profile-employment-status"
+              hint="Managed by your administrator. Contact HR if your status changes."
+            >
+              <Input
+                id="profile-employment-status"
+                type="text"
+                value={profile?.employment_status || 'Not set'}
+                disabled
+              />
+            </FormField>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField
                 label="Email Address"

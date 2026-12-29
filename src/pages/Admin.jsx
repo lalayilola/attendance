@@ -6,6 +6,7 @@ import { generateDTRPDF } from '../utils/generateDTRPDF'
 import { downloadStyledExcel } from '../utils/excelExport'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { PageHeader } from '../components/ui'
+import { EMPLOYMENT_STATUS_OPTIONS, getEmploymentStatusBadgeClass } from '../utils/employmentStatus'
 import { fetchDepartments, fetchDepartmentByName } from '../utils/departments'
 import {
   SCHEDULE_PRESETS,
@@ -29,13 +30,15 @@ export function Admin() {
   const [employees, setEmployees] = useState([])
   const [loadingEmployees, setLoadingEmployees] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
+  const [employmentFilter, setEmploymentFilter] = useState('all')
   const [selectedEmployee, setSelectedEmployee] = useState(null)
   const [selectedIds, setSelectedIds] = useState([])
 
-  // Quick edit Department / Position / Work Schedule modal
+  // Quick edit Department / Position / Employment Status / Work Schedule modal
   const [editingEmp, setEditingEmp] = useState(null)
   const [editDept, setEditDept] = useState('')
   const [editPos, setEditPos] = useState('')
+  const [editEmploymentStatus, setEditEmploymentStatus] = useState('')
   const [editSchedule, setEditSchedule] = useState(() => normalizeSchedule(null))
   const [savingEdit, setSavingEdit] = useState(false)
 
@@ -351,6 +354,7 @@ export function Admin() {
     setEditingEmp(emp)
     setEditDept(emp.department || '')
     setEditPos(emp.position || '')
+    setEditEmploymentStatus(emp.employment_status || '')
     const sched = normalizeSchedule(emp.work_schedule)
     if (!sched.regular_days_label) {
       sched.regular_days_label = buildOfficialHoursLabel(sched)
@@ -403,6 +407,7 @@ export function Admin() {
         .update({
           department: editDept.trim(),
           position: editPos.trim(),
+          employment_status: editEmploymentStatus || '',
           work_schedule: updatedSchedule
         })
         .eq('id', editingEmp.id)
@@ -412,6 +417,7 @@ export function Admin() {
       const patch = {
         department: editDept.trim(),
         position: editPos.trim(),
+        employment_status: editEmploymentStatus || '',
         work_schedule: updatedSchedule
       }
       setEmployees(prev => prev.map(p => p.id === editingEmp.id ? { ...p, ...patch } : p))
@@ -443,6 +449,7 @@ export function Admin() {
       { header: 'EMAIL ADDRESS', width: 175, align: 'Left' },
       { header: 'DEPARTMENT / OFFICE', width: 145, align: 'Left' },
       { header: 'POSITION / DESIGNATION', width: 140, align: 'Left' },
+      { header: 'EMPLOYMENT STATUS', width: 120, align: 'Center' },
       { header: 'WORK SCHEDULE', width: 165, align: 'Left' },
       { header: 'ROLE', width: 68, align: 'Center' },
       { header: 'STATUS', width: 85, align: 'Center' },
@@ -459,6 +466,7 @@ export function Admin() {
         e.email || '',
         e.department || 'Unassigned',
         e.position || 'Unassigned',
+        e.employment_status || 'Unset',
         `${getScheduleBadgeText(e.work_schedule)} (${buildOfficialHoursLabel(e.work_schedule)})`,
         (e.role || 'user').toUpperCase(),
         { value: statusUpper, style: statusUpper === 'APPROVED' ? 'good' : 'warn' },
@@ -604,13 +612,19 @@ export function Admin() {
   }
 
   const filteredEmployees = employees.filter(emp => {
+    if (employmentFilter === 'unset') {
+      if (emp.employment_status) return false
+    } else if (employmentFilter !== 'all') {
+      if (emp.employment_status !== employmentFilter) return false
+    }
     if (!searchTerm) return true
     const term = searchTerm.toLowerCase()
     return (
       emp.full_name?.toLowerCase().includes(term) ||
       emp.email?.toLowerCase().includes(term) ||
       emp.department?.toLowerCase().includes(term) ||
-      emp.position?.toLowerCase().includes(term)
+      emp.position?.toLowerCase().includes(term) ||
+      emp.employment_status?.toLowerCase().includes(term)
     )
   })
 
@@ -1344,17 +1358,33 @@ export function Admin() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 sm:p-5">
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search employees by name, email, department, or position..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
-          />
+      {/* Search & Employment Status Filter */}
+      <div className="bg-white rounded-panel shadow-panel border border-slate-200 p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search employees by name, email, department, position, or employment status..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-control focus:ring-2 focus:ring-primary-500/30 focus:border-primary-600 text-sm"
+            />
+          </div>
+          <div className="sm:w-56">
+            <select
+              value={employmentFilter}
+              onChange={(e) => setEmploymentFilter(e.target.value)}
+              aria-label="Filter by employment status"
+              className="w-full px-3 py-2 border border-slate-300 rounded-control bg-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-600 text-sm text-slate-800"
+            >
+              <option value="all">All Employment Statuses</option>
+              {EMPLOYMENT_STATUS_OPTIONS.map((st) => (
+                <option key={st} value={st}>{st}</option>
+              ))}
+              <option value="unset">Not Set</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -1428,6 +1458,7 @@ export function Admin() {
                   <th className="text-left py-3.5 px-4 font-semibold">Employee</th>
                   <th className="text-left py-3.5 px-4 font-semibold">Department / Position</th>
                   <th className="text-left py-3.5 px-4 font-semibold">Contact</th>
+                  <th className="text-left py-3.5 px-4 font-semibold">Employment</th>
                   <th className="text-left py-3.5 px-4 font-semibold">Role</th>
                   <th className="text-left py-3.5 px-4 font-semibold">Status</th>
                   <th className="text-left py-3.5 px-4 font-semibold">Joined</th>
@@ -1508,6 +1539,11 @@ export function Admin() {
                             <Phone className="w-3 h-3 text-gray-400" /> {emp.phone}
                           </p>
                         )}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className={`ui-badge ${getEmploymentStatusBadgeClass(emp.employment_status)}`}>
+                          {emp.employment_status || 'Not set'}
+                        </span>
                       </td>
                       <td className="py-3.5 px-4">
                         <span className={`inline-block px-2.5 py-0.5 rounded text-xs font-semibold capitalize ${emp.role === 'admin'
@@ -1633,6 +1669,22 @@ export function Admin() {
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 text-sm"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Employment Status
+                </label>
+                <select
+                  value={editEmploymentStatus}
+                  onChange={(e) => setEditEmploymentStatus(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-white"
+                >
+                  <option value="">-- Not set --</option>
+                  {EMPLOYMENT_STATUS_OPTIONS.map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
               </div>
 
               {/* Staff Schedule Presets */}
