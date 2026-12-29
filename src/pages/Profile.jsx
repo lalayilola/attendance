@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { User, MapPin, Phone, Camera, Lock, Save, RotateCcw, Building2, Briefcase, Shield } from 'lucide-react'
 import { LeaveRequestPanel } from '../components/LeaveRequestPanel'
+import { getContractStatusInfo } from '../utils/employmentStatus'
 import {
   PageHeader,
   Card,
@@ -303,18 +304,44 @@ export function Profile() {
               </FormField>
             </div>
 
-            <FormField
-              label="Employment Status"
-              htmlFor="profile-employment-status"
-              hint="Managed by your administrator. Contact HR if your status changes."
-            >
-              <Input
-                id="profile-employment-status"
-                type="text"
-                value={profile?.employment_status || 'Not set'}
-                disabled
-              />
-            </FormField>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <FormField
+                label="Employment Status"
+                htmlFor="profile-employment-status"
+                hint="Managed by your administrator. Contact HR if your status changes."
+              >
+                <Input
+                  id="profile-employment-status"
+                  type="text"
+                  value={profile?.employment_status || 'Not set'}
+                  disabled
+                />
+              </FormField>
+
+              {profile?.contract_end_date && (() => {
+                const info = getContractStatusInfo(profile.contract_end_date)
+                return (
+                  <FormField
+                    label="Contract End Date"
+                    htmlFor="profile-contract-end"
+                    hint={
+                      info?.state === 'expired'
+                        ? 'Contract expired — please coordinate with HR.'
+                        : info?.state === 'expiring'
+                          ? `Expires in ${info.daysLeft} day${info.daysLeft === 1 ? '' : 's'}.`
+                          : 'Managed by your administrator.'
+                    }
+                  >
+                    <Input
+                      id="profile-contract-end"
+                      type="text"
+                      value={info?.label || String(profile.contract_end_date).slice(0, 10)}
+                      disabled
+                    />
+                  </FormField>
+                )
+              })()}
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField

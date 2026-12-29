@@ -6,6 +6,16 @@ export const EMPLOYMENT_STATUS_OPTIONS = [
   'Co-terminus',
 ]
 
+export const CONTRACT_EMPLOYMENT_STATUSES = [
+  'Casual',
+  'Job Order',
+  'Contract of Service',
+]
+
+export function isContractEmploymentStatus(status) {
+  return CONTRACT_EMPLOYMENT_STATUSES.includes(status)
+}
+
 export function getEmploymentStatusBadgeClass(status) {
   switch (status) {
     case 'Permanent':
@@ -21,4 +31,37 @@ export function getEmploymentStatusBadgeClass(status) {
     default:
       return 'bg-slate-50 text-slate-500 border-slate-200'
   }
+}
+
+export function formatContractEndDate(dateStr) {
+  if (!dateStr) return ''
+  const raw = String(dateStr).slice(0, 10)
+  const d = new Date(`${raw}T00:00:00+08:00`)
+  if (Number.isNaN(d.getTime())) return raw
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'Asia/Manila',
+  })
+}
+
+export function getContractStatusInfo(dateStr) {
+  if (!dateStr) return null
+  const raw = String(dateStr).slice(0, 10)
+  const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+  const endMs = new Date(`${raw}T00:00:00+08:00`).getTime()
+  const todayMs = new Date(`${todayKey}T00:00:00+08:00`).getTime()
+  if (Number.isNaN(endMs)) return null
+
+  const daysLeft = Math.round((endMs - todayMs) / (1000 * 60 * 60 * 24))
+  const label = formatContractEndDate(raw)
+
+  if (daysLeft < 0) {
+    return { state: 'expired', daysLeft, label, className: 'text-rose-700 font-semibold' }
+  }
+  if (daysLeft <= 30) {
+    return { state: 'expiring', daysLeft, label, className: 'text-amber-700 font-semibold' }
+  }
+  return { state: 'active', daysLeft, label, className: 'text-slate-500' }
 }

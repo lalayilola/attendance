@@ -621,7 +621,7 @@ export function AIAssistant({ bottomOffsetClass = 'bottom-5' }) {
         aria-label={isOpen ? 'Close Attendance AI Assistant' : 'Open Attendance AI Assistant'}
         aria-expanded={isOpen}
         title="Attendance AI Assistant"
-        className={`fixed right-4 ${bottomOffsetClass} sm:right-6 z-50 w-12 h-12 rounded-full bg-primary-700 hover:bg-primary-800 text-white shadow-popover flex items-center justify-center transition-colors ring-2 ring-white`}
+        className={`fixed right-4 ${bottomOffsetClass} sm:right-6 z-50 w-12 h-12 rounded-full bg-primary-700 hover:bg-primary-800 text-white shadow-popover flex items-center justify-center transition-colors ring-2 ring-white ${!isOpen ? 'animate-ai-bounce' : ''}`}
       >
         {isOpen ? (
           <X className="w-5 h-5" />

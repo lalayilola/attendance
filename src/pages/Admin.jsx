@@ -6,7 +6,12 @@ import { generateDTRPDF } from '../utils/generateDTRPDF'
 import { downloadStyledExcel } from '../utils/excelExport'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { PageHeader } from '../components/ui'
-import { EMPLOYMENT_STATUS_OPTIONS, getEmploymentStatusBadgeClass } from '../utils/employmentStatus'
+import {
+  EMPLOYMENT_STATUS_OPTIONS,
+  isContractEmploymentStatus,
+  getEmploymentStatusBadgeClass,
+  getContractStatusInfo,
+} from '../utils/employmentStatus'
 import { fetchDepartments, fetchDepartmentByName } from '../utils/departments'
 import {
   SCHEDULE_PRESETS,
@@ -33,12 +38,15 @@ export function Admin() {
   const [employmentFilter, setEmploymentFilter] = useState('all')
   const [selectedEmployee, setSelectedEmployee] = useState(null)
   const [selectedIds, setSelectedIds] = useState([])
+  const [bulkEmploymentStatus, setBulkEmploymentStatus] = useState('')
+  const [savingBulkStatus, setSavingBulkStatus] = useState(false)
 
-  // Quick edit Department / Position / Employment Status / Work Schedule modal
+  // Quick edit Department / Position / Employment Status / Contract End Date / Work Schedule modal
   const [editingEmp, setEditingEmp] = useState(null)
   const [editDept, setEditDept] = useState('')
   const [editPos, setEditPos] = useState('')
   const [editEmploymentStatus, setEditEmploymentStatus] = useState('')
+  const [editContractEndDate, setEditContractEndDate] = useState('')
   const [editSchedule, setEditSchedule] = useState(() => normalizeSchedule(null))
   const [savingEdit, setSavingEdit] = useState(false)
 
@@ -349,12 +357,60 @@ export function Admin() {
     })
   }
 
+  const handleBulkEmploymentUpdate = async () => {
+    if (selectedIds.length === 0) return
+    if (!bulkEmploymentStatus) {
+      flash('Select an employment status first before applying a bulk update.', 'error')
+      return
+    }
+    const count = selectedIds.length
+    const nextStatus = bulkEmploymentStatus === '__CLEAR__' ? '' : bulkEmploymentStatus
+    const label = nextStatus || 'Not Set'
+    const clearsContract = !isContractEmploymentStatus(nextStatus)
+
+    setConfirmReq({
+      title: 'Bulk Update Employment Status',
+      message: `Update employment status to "${label}" for ${count} selected employee${count > 1 ? 's' : ''}?${clearsContract ? ' Any contract end date on non-contract statuses will be cleared.' : ''}`,
+      confirmLabel: `Update ${count} Employee${count > 1 ? 's' : ''}`,
+      tone: 'success',
+      onConfirm: async () => {
+        setSavingBulkStatus(true)
+        try {
+          const payload = clearsContract
+            ? { employment_status: nextStatus, contract_end_date: null }
+            : { employment_status: nextStatus }
+
+          const { error } = await supabase
+            .from('profiles')
+            .update(payload)
+            .in('id', selectedIds)
+
+          if (error) throw error
+
+          setEmployees(prev => prev.map(p => selectedIds.includes(p.id) ? { ...p, ...payload } : p))
+          if (selectedEmployee && selectedIds.includes(selectedEmployee.id)) {
+            setSelectedEmployee(prev => ({ ...prev, ...payload }))
+          }
+          setBulkEmploymentStatus('')
+          setSelectedIds([])
+          flash(`Updated employment status to "${label}" for ${count} employee${count > 1 ? 's' : ''}.`)
+        } catch (error) {
+          console.error('Bulk employment status update error:', error)
+          flash('Failed to update employment status: ' + (error.message || 'Please run supabase/add_employment_status.sql in Supabase SQL Editor.'), 'error')
+        } finally {
+          setSavingBulkStatus(false)
+        }
+      }
+    })
+  }
+
   const openEditModal = (emp, e) => {
     if (e) e.stopPropagation()
     setEditingEmp(emp)
     setEditDept(emp.department || '')
     setEditPos(emp.position || '')
     setEditEmploymentStatus(emp.employment_status || '')
+    setEditContractEndDate(emp.contract_end_date ? String(emp.contract_end_date).slice(0, 10) : '')
     const sched = normalizeSchedule(emp.work_schedule)
     if (!sched.regular_days_label) {
       sched.regular_days_label = buildOfficialHoursLabel(sched)
@@ -402,12 +458,18 @@ export function Admin() {
         regular_days_label: editSchedule.regular_days_label?.trim() || buildOfficialHoursLabel(editSchedule),
         saturdays_label: editSchedule.saturdays_label?.trim() || ''
       }
+      const normalizedContractEnd =
+        isContractEmploymentStatus(editEmploymentStatus) && editContractEndDate
+          ? editContractEndDate
+          : null
+
       const { error } = await supabase
         .from('profiles')
         .update({
           department: editDept.trim(),
           position: editPos.trim(),
           employment_status: editEmploymentStatus || '',
+          contract_end_date: normalizedContractEnd,
           work_schedule: updatedSchedule
         })
         .eq('id', editingEmp.id)
@@ -418,6 +480,7 @@ export function Admin() {
         department: editDept.trim(),
         position: editPos.trim(),
         employment_status: editEmploymentStatus || '',
+        contract_end_date: normalizedContractEnd,
         work_schedule: updatedSchedule
       }
       setEmployees(prev => prev.map(p => p.id === editingEmp.id ? { ...p, ...patch } : p))
@@ -450,6 +513,7 @@ export function Admin() {
       { header: 'DEPARTMENT / OFFICE', width: 145, align: 'Left' },
       { header: 'POSITION / DESIGNATION', width: 140, align: 'Left' },
       { header: 'EMPLOYMENT STATUS', width: 120, align: 'Center' },
+      { header: 'CONTRACT END DATE', width: 115, align: 'Center' },
       { header: 'WORK SCHEDULE', width: 165, align: 'Left' },
       { header: 'ROLE', width: 68, align: 'Center' },
       { header: 'STATUS', width: 85, align: 'Center' },
@@ -467,6 +531,7 @@ export function Admin() {
         e.department || 'Unassigned',
         e.position || 'Unassigned',
         e.employment_status || 'Unset',
+        e.contract_end_date ? String(e.contract_end_date).slice(0, 10) : '',
         `${getScheduleBadgeText(e.work_schedule)} (${buildOfficialHoursLabel(e.work_schedule)})`,
         (e.role || 'user').toUpperCase(),
         { value: statusUpper, style: statusUpper === 'APPROVED' ? 'good' : 'warn' },
@@ -1358,8 +1423,8 @@ export function Admin() {
         </div>
       </div>
 
-      {/* Search & Employment Status Filter */}
-      <div className="bg-white rounded-panel shadow-panel border border-slate-200 p-4 sm:p-5">
+      {/* Search, Employment Status Filter & Summary Count Breakdown */}
+      <div className="bg-white rounded-panel shadow-panel border border-slate-200 p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -1386,31 +1451,96 @@ export function Admin() {
             </select>
           </div>
         </div>
+
+        {/* Clickable Employment Status Summary Count Breakdown */}
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
+            By Status:
+          </span>
+          {[
+            { key: 'all', label: 'All', count: employees.length },
+            ...EMPLOYMENT_STATUS_OPTIONS.map((st) => ({
+              key: st,
+              label: st,
+              count: employees.filter(e => e.employment_status === st).length,
+            })),
+            {
+              key: 'unset',
+              label: 'Not Set',
+              count: employees.filter(e => !e.employment_status).length,
+            },
+          ].map((chip) => {
+            const active = employmentFilter === chip.key
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => setEmploymentFilter(chip.key)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-control border text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-primary-700 text-white border-primary-700'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <span>{chip.label}</span>
+                <span className={`px-1.5 py-0 rounded text-[11px] font-bold tabular-nums ${
+                  active ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                }`}>
+                  {chip.count}
+                </span>
+              </button>
+            )
+          })}
+        </div>
       </div>
 
       {/* Bulk Actions Toolbar */}
       {selectedIds.length > 0 && (
-        <div className="bg-primary-50 border border-primary-200 rounded-lg p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 animate-slide-up shadow-sm">
+        <div className="bg-primary-50 border border-primary-200 rounded-panel p-3.5 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 animate-slide-up shadow-panel">
           <div className="flex items-center gap-2 text-sm font-bold text-primary-900">
             <CheckSquare className="w-4 h-4 text-primary-600" />
             <span>{selectedIds.length} employee{selectedIds.length !== 1 ? 's' : ''} selected</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {/* Bulk Employment Status Update */}
+            <div className="flex items-center gap-1.5 bg-white border border-primary-200 rounded-control px-2 py-1">
+              <select
+                value={bulkEmploymentStatus}
+                onChange={(e) => setBulkEmploymentStatus(e.target.value)}
+                aria-label="Bulk update employment status"
+                className="text-xs font-medium text-slate-800 bg-transparent focus:outline-none pr-1"
+              >
+                <option value="">Set employment status...</option>
+                {EMPLOYMENT_STATUS_OPTIONS.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+                <option value="__CLEAR__">Clear (Not Set)</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleBulkEmploymentUpdate}
+                disabled={savingBulkStatus || !bulkEmploymentStatus}
+                className="px-2.5 py-1 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded text-xs font-semibold transition-colors cursor-pointer"
+              >
+                {savingBulkStatus ? 'Saving...' : 'Apply'}
+              </button>
+            </div>
+
             <button
               onClick={handleBulkApprove}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-bold transition-all shadow-sm cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-control text-xs font-semibold transition-colors shadow-panel cursor-pointer"
             >
               <UserCheck size={14} /> Approve Selected
             </button>
             <button
               onClick={handleBulkReject}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-xs font-bold transition-all shadow-sm cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-control text-xs font-semibold transition-colors shadow-panel cursor-pointer"
             >
               <Trash2 size={14} /> Reject / Delete Selected
             </button>
             <button
-              onClick={() => setSelectedIds([])}
-              className="px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 rounded-md text-xs font-semibold transition-all cursor-pointer"
+              onClick={() => { setSelectedIds([]); setBulkEmploymentStatus('') }}
+              className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-control text-xs font-semibold transition-colors cursor-pointer"
             >
               Clear Selection
             </button>
@@ -1541,9 +1671,24 @@ export function Admin() {
                         )}
                       </td>
                       <td className="py-3.5 px-4">
-                        <span className={`ui-badge ${getEmploymentStatusBadgeClass(emp.employment_status)}`}>
-                          {emp.employment_status || 'Not set'}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`ui-badge ${getEmploymentStatusBadgeClass(emp.employment_status)}`}>
+                            {emp.employment_status || 'Not set'}
+                          </span>
+                          {emp.contract_end_date && (() => {
+                            const info = getContractStatusInfo(emp.contract_end_date)
+                            if (!info) return null
+                            return (
+                              <span className={`text-[11px] tabular-nums ${info.className}`}>
+                                {info.state === 'expired'
+                                  ? `Ended ${info.label}`
+                                  : info.state === 'expiring'
+                                    ? `Ends ${info.label} (${info.daysLeft}d)`
+                                    : `Ends ${info.label}`}
+                              </span>
+                            )
+                          })()}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <span className={`inline-block px-2.5 py-0.5 rounded text-xs font-semibold capitalize ${emp.role === 'admin'
@@ -1671,20 +1816,42 @@ export function Admin() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Employment Status
-                </label>
-                <select
-                  value={editEmploymentStatus}
-                  onChange={(e) => setEditEmploymentStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-white"
-                >
-                  <option value="">-- Not set --</option>
-                  {EMPLOYMENT_STATUS_OPTIONS.map((st) => (
-                    <option key={st} value={st}>{st}</option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Employment Status
+                  </label>
+                  <select
+                    value={editEmploymentStatus}
+                    onChange={(e) => {
+                      const next = e.target.value
+                      setEditEmploymentStatus(next)
+                      if (!isContractEmploymentStatus(next)) {
+                        setEditContractEndDate('')
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-white"
+                  >
+                    <option value="">-- Not set --</option>
+                    {EMPLOYMENT_STATUS_OPTIONS.map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {isContractEmploymentStatus(editEmploymentStatus) && (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Contract End Date <span className="text-slate-400 font-normal">(optional)</span>
+                    </label>
+                    <input
+                      type="date"
+                      value={editContractEndDate}
+                      onChange={(e) => setEditContractEndDate(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-white"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Staff Schedule Presets */}

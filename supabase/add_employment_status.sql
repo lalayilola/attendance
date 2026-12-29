@@ -1,5 +1,5 @@
 -- ============================================================
--- Add Employment Status to public.profiles
+-- Add Employment Status & optional Contract End Date to public.profiles
 -- Values: Permanent, Casual, Job Order, Contract of Service, Co-terminus
 -- Safe to re-run in the Supabase SQL Editor.
 -- ============================================================
@@ -14,6 +14,16 @@ BEGIN
   ) THEN
     ALTER TABLE public.profiles
       ADD COLUMN employment_status TEXT DEFAULT '';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'profiles'
+      AND column_name = 'contract_end_date'
+  ) THEN
+    ALTER TABLE public.profiles
+      ADD COLUMN contract_end_date DATE;
   END IF;
 
   IF NOT EXISTS (
@@ -37,3 +47,6 @@ END $$;
 
 CREATE INDEX IF NOT EXISTS idx_profiles_employment_status
   ON public.profiles(employment_status);
+
+CREATE INDEX IF NOT EXISTS idx_profiles_contract_end_date
+  ON public.profiles(contract_end_date);
