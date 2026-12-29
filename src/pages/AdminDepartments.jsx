@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { supabase } from '../lib/supabase'
 import {
   Building2,
   Plus,
@@ -40,6 +41,11 @@ export function AdminDepartments() {
   const [editInChargeName, setEditInChargeName] = useState('')
   const [editInChargePosition, setEditInChargePosition] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
+
+  // Department detail modal (in charge + staff roster)
+  const [selectedDept, setSelectedDept] = useState(null)
+  const [deptStaff, setDeptStaff] = useState([])
+  const [deptStaffLoading, setDeptStaffLoading] = useState(false)
 
   const flash = (text, type = 'success') => {
     setNotice({ type, text })
@@ -148,6 +154,24 @@ export function AdminDepartments() {
       flash('Failed to update department: ' + (err?.message || 'unknown error'), 'error')
     } finally {
       setSavingEdit(false)
+    }
+  }
+
+  const openDeptDetail = async (dept) => {
+    setSelectedDept(dept)
+    setDeptStaff([])
+    setDeptStaffLoading(true)
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, full_name, position, role, status, email')
+        .eq('department', dept.name)
+        .order('full_name', { ascending: true })
+      if (!error) setDeptStaff(data || [])
+    } catch (err) {
+      console.warn('Failed to load department staff:', err?.message || err)
+    } finally {
+      setDeptStaffLoading(false)
     }
   }
 
@@ -314,7 +338,12 @@ export function AdminDepartments() {
                   const count = usageCounts[dept.name] || 0
                   const hasInCharge = Boolean(dept.in_charge_name && dept.in_charge_position)
                   return (
-                    <tr key={dept.id} className="hover:bg-gray-50">
+                    <tr
+                      key={dept.id}
+                      onClick={() => openDeptDetail(dept)}
+                      className="hover:bg-gray-50 cursor-pointer transition-colors"
+                      title="View In Charge and staff for this department"
+                    >
                       <td className="py-2 px-3 font-semibold text-gray-900">{dept.name}</td>
                       <td className="py-2 px-3">
                         {hasInCharge ? (
@@ -343,14 +372,14 @@ export function AdminDepartments() {
                       <td className="py-2 px-3 text-center">
                         <div className="inline-flex items-center gap-1.5 justify-center">
                           <button
-                            onClick={() => openEditModal(dept)}
+                            onClick={(e) => { e.stopPropagation(); openEditModal(dept) }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-primary-700 bg-primary-50 border border-primary-200 hover:bg-primary-100 text-[11px] font-bold transition-colors"
                             title="Edit department name or In-Charge details"
                           >
                             <Edit3 className="w-3.5 h-3.5" /> Edit
                           </button>
                           <button
-                            onClick={() => handleDelete(dept)}
+                            onClick={(e) => { e.stopPropagation(); handleDelete(dept) }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 text-[11px] font-bold transition-colors"
                           >
                             <Trash2 className="w-3.5 h-3.5" /> Remove
@@ -365,6 +394,117 @@ export function AdminDepartments() {
           </div>
         )}
       </div>
+
+      {/* Department detail modal: In Charge + staff roster */}
+      {selectedDept && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+          <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-indigo-600 text-white sticky top-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Building2 className="w-5 h-5 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold tracking-tight truncate">{selectedDept.name}</h3>
+                  <p className="text-[11px] text-indigo-100">Department details, In Charge, and assigned staff</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedDept(null)}
+                className="p-1.5 rounded-md hover:bg-white/20 transition-colors"
+                title="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* In Charge */}
+              <div className="border border-emerald-200 bg-emerald-50/50 rounded-lg p-3.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 mb-2">In Charge</p>
+                {selectedDept.in_charge_name && selectedDept.in_charge_position ? (
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center shrink-0">
+                      {selectedDept.in_charge_name[0]?.toUpperCase() || 'I'}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-gray-900 leading-tight">{selectedDept.in_charge_name}</p>
+                      <p className="text-xs text-gray-600">{selectedDept.in_charge_position}</p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5" /> No In Charge set — DTRs for this department print a blank signatory until you add one.
+                  </p>
+                )}
+              </div>
+
+              {/* Staff roster */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-primary-600" /> Assigned Staff ({deptStaff.length})
+                  </p>
+                </div>
+                {deptStaffLoading ? (
+                  <div className="space-y-2">
+                    {[...Array(3)].map((_, i) => (
+                      <div key={i} className="h-10 bg-gray-100 rounded-md animate-pulse" />
+                    ))}
+                  </div>
+                ) : deptStaff.length === 0 ? (
+                  <p className="text-xs text-gray-500">No employees are assigned to this department yet.</p>
+                ) : (
+                  <div className="divide-y divide-gray-100 border border-gray-200 rounded-lg">
+                    {deptStaff.map((staff) => (
+                      <div key={staff.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-gray-900 truncate">{staff.full_name}</p>
+                          <p className="text-[11px] text-gray-500 truncate">
+                            {staff.position || 'No position set'} • {staff.email}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-purple-50 text-purple-700 border border-purple-200">
+                            {staff.role}
+                          </span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border ${
+                            staff.status === 'approved'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}>
+                            {staff.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Actions */}
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  onClick={() => setSelectedDept(null)}
+                  className="px-4 py-2 rounded-md border border-gray-300 text-gray-700 text-xs font-bold hover:bg-gray-50 transition-colors"
+                >
+                  Close
+                </button>
+                <button
+                  onClick={() => { setSelectedDept(null); openEditModal(selectedDept) }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold transition-colors"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Edit Department
+                </button>
+                <button
+                  onClick={() => { const dept = selectedDept; setSelectedDept(null); handleDelete(dept) }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Remove Department
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Edit department / in-charge modal */}
       {editingDept && (
