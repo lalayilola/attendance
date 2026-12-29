@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Eye, EyeOff, Building2, Briefcase, ShieldCheck } from 'lucide-react'
 import { AlertBanner, Button, FormField, Input } from '../components/ui'
+import { fetchDepartments } from '../utils/departments'
 
 export function Register() {
   const [fullName, setFullName] = useState('')
@@ -17,8 +18,14 @@ export function Register() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [departmentOptions, setDepartmentOptions] = useState([])
   const { signUp } = useAuth()
   const navigate = useNavigate()
+
+  // Department choices come from the admin-managed Departments page
+  useEffect(() => {
+    fetchDepartments().then(list => setDepartmentOptions(list))
+  }, [])
 
   const capitalizeWords = (value) =>
     value.replace(/(^|\s)([a-z])/g, (_, space, char) => `${space}${char.toUpperCase()}`)
@@ -134,19 +141,37 @@ export function Register() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <FormField label="Department / Office" htmlFor="department" required>
-                    <div className="relative">
-                      <Building2 size={14} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <Input
-                        id="department"
-                        type="text"
-                        autoCapitalize="words"
-                        value={department}
-                        onChange={(e) => setDepartment(capitalizeWords(e.target.value))}
-                        required
-                        className="pl-9"
-                        placeholder="e.g. Treasury Office"
-                      />
-                    </div>
+                    {departmentOptions.length > 0 ? (
+                      <div className="relative">
+                        <Building2 size={14} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                        <select
+                          id="department"
+                          value={department}
+                          onChange={(e) => setDepartment(e.target.value)}
+                          required
+                          className="w-full pl-9 pr-3 py-2 rounded-control border border-slate-300 bg-white text-sm text-slate-900 focus:ring-2 focus:ring-primary-500 focus:border-transparent appearance-none"
+                        >
+                          <option value="">-- Select your department / office --</option>
+                          {departmentOptions.map((dept) => (
+                            <option key={dept.id} value={dept.name}>{dept.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div className="relative">
+                        <Building2 size={14} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Input
+                          id="department"
+                          type="text"
+                          autoCapitalize="words"
+                          value={department}
+                          onChange={(e) => setDepartment(capitalizeWords(e.target.value))}
+                          required
+                          className="pl-9"
+                          placeholder="e.g. Treasury Office"
+                        />
+                      </div>
+                    )}
                   </FormField>
 
                   <FormField label="Position / Designation" htmlFor="position" required>

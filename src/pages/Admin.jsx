@@ -1,9 +1,11 @@
 import { useEffect, useState, useMemo } from 'react'
+import { createClient } from '@supabase/supabase-js'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { generateDTRPDF } from '../utils/generateDTRPDF'
 import { downloadStyledExcel } from '../utils/excelExport'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { fetchDepartments } from '../utils/departments'
 import {
   SCHEDULE_PRESETS,
   normalizeSchedule,
@@ -18,7 +20,7 @@ import {
   CheckCircle, AlertCircle, TrendingUp, FileText, Building2,
   Phone, ArrowLeft, Clock as ClockIcon, UserCheck, Hourglass,
   Sun, Sunset, Moon, Trash2, Edit3, FileSpreadsheet, X, CheckSquare, Square,
-  MapPin
+  MapPin, UserPlus, KeyRound
 } from 'lucide-react'
 
 export function Admin() {
@@ -57,8 +59,21 @@ export function Admin() {
   const [dtrInChargeName, setDtrInChargeName] = useState('')
   const [dtrInChargePosition, setDtrInChargePosition] = useState('')
 
+  // Direct administrator account creation (admin page only)
+  const [departmentsList, setDepartmentsList] = useState([])
+  const [adminFormOpen, setAdminFormOpen] = useState(false)
+  const [creatingAdmin, setCreatingAdmin] = useState(false)
+  const [adminForm, setAdminForm] = useState({
+    fullName: '',
+    email: '',
+    password: '',
+    department: '',
+    position: ''
+  })
+
   useEffect(() => {
     fetchEmployees()
+    fetchDepartments().then(list => setDepartmentsList(list))
   }, [])
 
   useEffect(() => {
@@ -81,6 +96,93 @@ export function Admin() {
       console.error('Error fetching employees:', error)
     } finally {
       setLoadingEmployees(false)
+    }
+  }
+
+  // Creates a brand-new administrator: signs the auth user up through a
+  // throwaway client (so your own admin session is never replaced), then
+  // inserts the profile row directly as role=admin / status=approved.
+  const handleCreateAdminAccount = async (e) => {
+    e.preventDefault()
+    const fullName = adminForm.fullName.trim()
+    const email = adminForm.email.trim().toLowerCase()
+    const password = adminForm.password
+
+    if (!fullName || !email || !password) {
+      flash('Full name, email, and a temporary password are required.', 'error')
+      return
+    }
+    if (password.length < 6) {
+      flash('Temporary password must be at least 6 characters.', 'error')
+      return
+    }
+
+    setCreatingAdmin(true)
+    let tempClient = null
+    try {
+      tempClient = createClient(
+        import.meta.env.VITE_SUPABASE_URL,
+        import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        { auth: { persistSession: false, autoRefreshToken: false } }
+      )
+
+      const { data: signUpData, error: signUpError } = await tempClient.auth.signUp({
+        email,
+        password
+      })
+      if (signUpError) throw signUpError
+      if (!signUpData?.user?.id) throw new Error('Supabase did not return the new user id')
+
+      const qrToken = Array.from(crypto.getRandomValues(new Uint8Array(32)))
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('')
+
+      const profilePayload = {
+        id: signUpData.user.id,
+        full_name: fullName,
+        email,
+        role: 'admin',
+        status: 'approved',
+        qr_token: qrToken,
+        department: adminForm.department.trim(),
+        position: adminForm.position.trim(),
+        gender: '',
+        phone: '',
+        address: ''
+      }
+
+      let { error: profileError } = await supabase.from('profiles').insert(profilePayload)
+      if (profileError) {
+        // Retry without optional columns in case legacy columns are missing
+        if (profileError.code === 'PGRST204' || String(profileError.message).includes('column')) {
+          const fallback = await supabase.from('profiles').insert({
+            id: signUpData.user.id,
+            full_name: fullName,
+            email,
+            role: 'admin',
+            status: 'approved',
+            qr_token: qrToken
+          })
+          profileError = fallback.error
+        }
+      }
+      if (profileError) throw profileError
+
+      setAdminForm({ fullName: '', email: '', password: '', department: '', position: '' })
+      setAdminFormOpen(false)
+      await fetchEmployees()
+      flash(`Administrator "${fullName}" created. Share the temporary password — they can sign in and change it from their Profile page.`)
+    } catch (err) {
+      console.error('Create admin failed:', err)
+      const msg = String(err?.message || err || '')
+      if (msg.toLowerCase().includes('already been registered') || msg.toLowerCase().includes('already exists')) {
+        flash('That email is already registered. Use a different email address.', 'error')
+      } else {
+        flash('Failed to create admin account: ' + (msg || 'unknown error'), 'error')
+      }
+    } finally {
+      try { if (tempClient) await tempClient.auth.signOut() } catch { /* ignore */ }
+      setCreatingAdmin(false)
     }
   }
 
@@ -1099,6 +1201,112 @@ export function Admin() {
             {employees.length}
           </span>
         </button>
+      </div>
+
+      {/* Direct Administrator Creation */}
+      <div className="bg-white rounded-lg shadow-sm border border-purple-200 p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-gray-900">Create Administrator Account</h2>
+              <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+                Provision another administrator directly — no SQL needed. The account is created approved with full admin access.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setAdminFormOpen(prev => !prev)}
+            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors shadow-sm"
+          >
+            <KeyRound className="w-4 h-4" />
+            {adminFormOpen ? 'Close Form' : 'New Admin Account'}
+          </button>
+        </div>
+
+        {adminFormOpen && (
+          <form onSubmit={handleCreateAdminAccount} className="mt-5 pt-5 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Full Name <span className="text-rose-600">*</span></label>
+              <input
+                type="text"
+                value={adminForm.fullName}
+                onChange={(e) => setAdminForm(prev => ({ ...prev, fullName: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                placeholder="e.g. Clifford Epis"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Email Address <span className="text-rose-600">*</span></label>
+              <input
+                type="email"
+                value={adminForm.email}
+                onChange={(e) => setAdminForm(prev => ({ ...prev, email: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                placeholder="admin@malimono.gov.ph"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Temporary Password <span className="text-rose-600">*</span></label>
+              <input
+                type="text"
+                value={adminForm.password}
+                onChange={(e) => setAdminForm(prev => ({ ...prev, password: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                placeholder="Min. 6 characters — share privately"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Department / Office</label>
+              {departmentsList.length > 0 ? (
+                <select
+                  value={adminForm.department}
+                  onChange={(e) => setAdminForm(prev => ({ ...prev, department: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                >
+                  <option value="">-- Select department --</option>
+                  {departmentsList.map(d => (
+                    <option key={d.id} value={d.name}>{d.name}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={adminForm.department}
+                  onChange={(e) => setAdminForm(prev => ({ ...prev, department: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  placeholder="Optional (add choices under Departments)"
+                />
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Position / Designation</label>
+              <input
+                type="text"
+                value={adminForm.position}
+                onChange={(e) => setAdminForm(prev => ({ ...prev, position: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                placeholder="e.g. HR Manager (optional)"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={creatingAdmin}
+              className="inline-flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-md font-bold text-xs sm:text-sm transition-colors disabled:opacity-50 shadow-sm"
+            >
+              <UserPlus className="w-4 h-4" />
+              {creatingAdmin ? 'CREATING...' : 'CREATE ADMIN ACCOUNT'}
+            </button>
+            <p className="sm:col-span-2 lg:col-span-3 text-[11px] text-gray-500">
+              The temporary password should be shared privately and changed by the new administrator from their Profile page. Admin accounts do not log attendance.
+            </p>
+          </form>
+        )}
       </div>
 
       {/* Stats */}

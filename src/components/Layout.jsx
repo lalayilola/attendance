@@ -15,6 +15,7 @@ import {
   CalendarClock,
   Bell,
   CheckCheck,
+  Building2,
   PanelLeftClose,
   PanelLeftOpen
 } from 'lucide-react'
@@ -243,6 +244,7 @@ export function Layout({ children }) {
         { path: '/history', icon: History, label: 'Staff Logs' },
         { path: '/admin', icon: Users, label: 'Staff' },
         { path: '/admin-operations', icon: CalendarClock, label: 'Operations' },
+        { path: '/admin-departments', icon: Building2, label: 'Departments' },
         { path: '/profile', icon: User, label: 'Profile' },
       ]
     : [

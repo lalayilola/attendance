@@ -38,6 +38,7 @@ import {
   Search,
   Calendar,
   CalendarClock,
+  Building2,
   MapPin,
   KeyRound,
   MinusCircle
@@ -670,7 +671,7 @@ export function Dashboard() {
             icon={Shield}
           />
           <CardBody className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <Link
                 to="/history"
                 className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-control border border-primary-600 bg-primary-600 hover:bg-primary-700 text-white font-semibold text-xs sm:text-sm transition-colors shadow-panel"
@@ -699,6 +700,15 @@ export function Dashboard() {
                     {totalOpsPending}
                   </StatusBadge>
                 )}
+              </Link>
+
+              <Link
+                to="/admin-departments"
+                className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-control border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs sm:text-sm transition-colors shadow-panel"
+                title="Add or remove the departments/offices shown on the registration form"
+              >
+                <Building2 className="w-4 h-4 text-primary-600 shrink-0" />
+                <span className="truncate">Manage Departments</span>
               </Link>
             </div>
 

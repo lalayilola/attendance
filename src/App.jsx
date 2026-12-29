@@ -10,6 +10,7 @@ import { History } from './pages/History'
 import { Profile } from './pages/Profile'
 import { Admin } from './pages/Admin'
 import { AdminOperations } from './pages/AdminOperations'
+import { AdminDepartments } from './pages/AdminDepartments'
 
 function RootEntry() {
   const { user, loading } = useAuth()
@@ -77,6 +78,14 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={['admin']}>
                 <Layout><AdminOperations /></Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin-departments"
+            element={
+              <ProtectedRoute allowedRoles={['admin']}>
+                <Layout><AdminDepartments /></Layout>
               </ProtectedRoute>
             }
           />

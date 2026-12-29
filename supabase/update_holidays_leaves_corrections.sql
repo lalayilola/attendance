@@ -693,3 +693,29 @@ CREATE TRIGGER trg_pending_pin_notify_update
   AFTER UPDATE ON public.pending_pin_verifications
   FOR EACH ROW WHEN (NEW.status IS DISTINCT FROM OLD.status)
   EXECUTE FUNCTION public.handle_pin_verification_updated();
+
+-- ------------------------------------------------------------
+-- 11. Departments directory (admin-managed signup choices)
+-- ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.departments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_departments_name ON public.departments(name);
+
+ALTER TABLE public.departments ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can view departments" ON public.departments;
+CREATE POLICY "Authenticated users can view departments"
+  ON public.departments FOR SELECT
+  TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Admins can manage departments" ON public.departments;
+CREATE POLICY "Admins can manage departments"
+  ON public.departments FOR ALL
+  TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'))
+  WITH CHECK (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'));
