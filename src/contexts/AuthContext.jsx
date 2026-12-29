@@ -35,20 +35,36 @@ export function AuthProvider({ children }) {
     return () => subscription.unsubscribe()
   }, [])
 
+  const clearCachedProfile = (userId) => {
+    if (!userId) return
+    try {
+      localStorage.removeItem(`malimono_profile_cache_${userId}`)
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   const fetchProfile = async (userId) => {
     try {
-      console.log('Fetching profile for user:', userId)
       const { data, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', userId)
-        .single()
-      
+        .maybeSingle()
+
       if (error) {
-        console.error('Profile fetch error:', error)
         throw error
       }
-      console.log('Profile fetched:', data)
+
+      // Row does not exist in Supabase -> account was permanently deleted
+      if (!data) {
+        clearCachedProfile(userId)
+        await supabase.auth.signOut()
+        setUser(null)
+        setProfile(null)
+        return
+      }
+
       setProfile(data)
       try {
         localStorage.setItem(`malimono_profile_cache_${userId}`, JSON.stringify(data))
@@ -57,11 +73,17 @@ export function AuthProvider({ children }) {
       }
     } catch (error) {
       console.error('Error fetching profile:', error)
-      try {
-        const cached = localStorage.getItem(`malimono_profile_cache_${userId}`)
-        if (cached) setProfile(JSON.parse(cached))
-      } catch {
-        // Ignore parse errors
+      // Only fall back to cached profile when genuinely offline / network error
+      const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
+      if (isOffline) {
+        try {
+          const cached = localStorage.getItem(`malimono_profile_cache_${userId}`)
+          if (cached) setProfile(JSON.parse(cached))
+        } catch {
+          // Ignore parse errors
+        }
+      } else {
+        setProfile(null)
       }
     } finally {
       setLoading(false)
@@ -134,10 +156,33 @@ export function AuthProvider({ children }) {
       email,
       password,
     })
+    if (error || !data?.user) {
+      return { data, error }
+    }
+
+    // Reject login immediately if the account's profile was deleted
+    const { data: profileRow, error: profileErr } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('id', data.user.id)
+      .maybeSingle()
+
+    if (!profileErr && !profileRow) {
+      clearCachedProfile(data.user.id)
+      await supabase.auth.signOut()
+      setUser(null)
+      setProfile(null)
+      return {
+        data: { user: null, session: null },
+        error: new Error('This account has been deleted or no longer exists.')
+      }
+    }
+
     return { data, error }
   }
 
   const signOut = async () => {
+    clearCachedProfile(user?.id)
     const { error } = await supabase.auth.signOut()
     if (error) throw error
     setUser(null)
