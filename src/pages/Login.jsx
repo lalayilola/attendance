@@ -137,11 +137,13 @@ export function Login() {
 
         {/* Right Side: Large Slowly Rotating Municipal Seal (laptop/desktop only) */}
         <div className="hidden lg:flex flex-col items-center justify-center p-12 bg-white border-l border-slate-200">
-          <img
-            src="/Municipality of Malimono Seal.png"
-            alt="Municipality of Malimono Seal"
-            className="w-72 h-72 xl:w-80 xl:h-80 object-contain animate-seal-spin select-none drop-shadow-md"
-          />
+          <div className="w-72 h-72 xl:w-80 xl:h-80 rounded-full overflow-hidden flex items-center justify-center bg-white">
+            <img
+              src="/Municipality of Malimono Seal.png"
+              alt="Municipality of Malimono Seal"
+              className="w-full h-full object-contain rounded-full animate-seal-spin select-none mix-blend-multiply"
+            />
+          </div>
           <div className="mt-8 text-center">
             <p className="text-xs font-semibold uppercase tracking-widest text-primary-700">
               Province of Surigao del Norte
