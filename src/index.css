@@ -214,7 +214,7 @@
   animation-play-state: paused;
 }
 
-/* Keep the AI button bounce active on laptops where Windows disables UI animation effects */
+/* Keep the AI button bounce & auth seal rotation active on laptops where Windows disables UI animation effects */
 @media (prefers-reduced-motion: reduce) {
   .animate-ai-bounce {
     animation-name: aiBouncePause !important;
@@ -222,4 +222,24 @@
     animation-iteration-count: infinite !important;
     animation-timing-function: ease-in-out !important;
   }
+  .animate-seal-spin {
+    animation-name: sealSlowSpin !important;
+    animation-duration: 24s !important;
+    animation-iteration-count: infinite !important;
+    animation-timing-function: linear !important;
+  }
+}
+
+/* Slow continuous rotation for the municipal seal on Login / Register desktop view */
+@keyframes sealSlowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-seal-spin {
+  animation: sealSlowSpin 24s linear infinite;
 }

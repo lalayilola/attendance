@@ -34,28 +34,31 @@ export function Login() {
       {/* Subtle Civic Top Bar */}
       <div className="h-[3px] w-full bg-primary-700 shrink-0" />
 
-      <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
-        <div className="max-w-md w-full animate-fade-in">
-          <div className="ui-card overflow-hidden">
-            {/* Institutional Brand Header */}
-            <div className="px-6 pt-7 pb-5 border-b border-slate-200 bg-slate-50/70 text-center">
-              <Link to="/login" className="inline-block mb-3">
-                <img
-                  src="/Municipality of Malimono Seal.png"
-                  alt="Municipality of Malimono Seal"
-                  className="w-16 h-16 sm:w-20 sm:h-20 mx-auto object-contain"
-                />
-              </Link>
-              <p className="text-[11px] font-semibold text-primary-700 uppercase tracking-wider">
-                Municipality of Malimono
-              </p>
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight mt-0.5">
-                Attendance Monitoring System
-              </h1>
-              <p className="text-xs text-slate-500 mt-1">
-                Sign in with your municipal employee account
-              </p>
-            </div>
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2">
+        {/* Left Side: Login Section (centered on mobile, left column on laptop) */}
+        <div className="flex items-center justify-center p-4 sm:p-6 lg:p-12">
+          <div className="max-w-md w-full animate-fade-in">
+            <div className="ui-card overflow-hidden">
+              {/* Institutional Brand Header */}
+              <div className="px-6 pt-7 pb-5 border-b border-slate-200 bg-slate-50/70 text-center lg:text-left">
+                {/* Inline logo shown on mobile only; large rotating seal sits on the right on laptop */}
+                <Link to="/login" className="inline-block mb-3 lg:hidden">
+                  <img
+                    src="/Municipality of Malimono Seal.png"
+                    alt="Municipality of Malimono Seal"
+                    className="w-16 h-16 sm:w-20 sm:h-20 mx-auto object-contain"
+                  />
+                </Link>
+                <p className="text-[11px] font-semibold text-primary-700 uppercase tracking-wider">
+                  Municipality of Malimono
+                </p>
+                <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight mt-0.5">
+                  Attendance Monitoring System
+                </h1>
+                <p className="text-xs text-slate-500 mt-1">
+                  Sign in with your municipal employee account
+                </p>
+              </div>
 
             <div className="p-6 sm:p-7 space-y-5">
               {error && (
@@ -125,10 +128,31 @@ export function Login() {
             </div>
           </div>
 
-          <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-            <ShieldCheck className="w-3.5 h-3.5 text-primary-600" />
-            Official Municipal Employee Portal · Surigao del Norte
-          </p>
+            <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+              <ShieldCheck className="w-3.5 h-3.5 text-primary-600" />
+              Official Municipal Employee Portal · Surigao del Norte
+            </p>
+          </div>
+        </div>
+
+        {/* Right Side: Large Slowly Rotating Municipal Seal (laptop/desktop only) */}
+        <div className="hidden lg:flex flex-col items-center justify-center p-12 bg-white border-l border-slate-200">
+          <img
+            src="/Municipality of Malimono Seal.png"
+            alt="Municipality of Malimono Seal"
+            className="w-72 h-72 xl:w-80 xl:h-80 object-contain animate-seal-spin select-none drop-shadow-md"
+          />
+          <div className="mt-8 text-center">
+            <p className="text-xs font-semibold uppercase tracking-widest text-primary-700">
+              Province of Surigao del Norte
+            </p>
+            <h2 className="text-2xl font-bold text-slate-900 tracking-tight mt-1">
+              Municipality of Malimono
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">
+              Official Attendance Monitoring System
+            </p>
+          </div>
         </div>
       </div>
     </div>
