@@ -214,7 +214,7 @@
   animation-play-state: paused;
 }
 
-/* Keep the AI button bounce & auth seal rotation active on laptops where Windows disables UI animation effects */
+/* Keep the AI button bounce, seal rotation & auth fade active on laptops where Windows disables UI animation effects */
 @media (prefers-reduced-motion: reduce) {
   .animate-ai-bounce {
     animation-name: aiBouncePause !important;
@@ -228,6 +228,49 @@
     animation-iteration-count: infinite !important;
     animation-timing-function: linear !important;
   }
+  .animate-auth-enter {
+    animation-name: authFadeEnter !important;
+    animation-duration: 0.35s !important;
+    animation-timing-function: ease-out !important;
+    animation-fill-mode: both !important;
+  }
+  .animate-auth-exit {
+    animation-name: authFadeExit !important;
+    animation-duration: 0.22s !important;
+    animation-timing-function: ease-in !important;
+    animation-fill-mode: both !important;
+  }
+}
+
+/* Smooth fade transition between Login and Register */
+@keyframes authFadeEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes authFadeExit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.animate-auth-enter {
+  animation: authFadeEnter 0.35s ease-out both;
+}
+
+.animate-auth-exit {
+  animation: authFadeExit 0.22s ease-in both;
 }
 
 /* Slow continuous rotation for the municipal seal on Login / Register desktop view */

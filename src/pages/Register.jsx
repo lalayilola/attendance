@@ -20,9 +20,17 @@ export function Register() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const [departmentOptions, setDepartmentOptions] = useState([])
   const { signUp } = useAuth()
   const navigate = useNavigate()
+
+  const goToLogin = (e) => {
+    e.preventDefault()
+    if (leaving) return
+    setLeaving(true)
+    setTimeout(() => navigate('/login'), 200)
+  }
 
   // Department choices come from the admin-managed Departments page
   useEffect(() => {
@@ -78,7 +86,7 @@ export function Register() {
       {/* Subtle Civic Top Bar */}
       <div className="h-[3px] w-full bg-primary-700 shrink-0" />
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2">
+      <div className={`flex-1 grid grid-cols-1 lg:grid-cols-2 ${leaving ? 'animate-auth-exit' : 'animate-auth-enter'}`}>
         {/* Left Side: Large Slowly Rotating Municipal Seal (laptop/desktop only) */}
         <div className="hidden lg:flex flex-col items-center justify-center p-12 bg-white border-r border-slate-200">
           <div className="w-72 h-72 xl:w-80 xl:h-80 rounded-full overflow-hidden flex items-center justify-center bg-white">
@@ -103,7 +111,7 @@ export function Register() {
 
         {/* Right Side: Register Section (centered on mobile, right column on laptop) */}
         <div className="flex items-center justify-center p-4 sm:p-6 lg:p-10">
-          <div className="max-w-lg w-full animate-fade-in">
+          <div className="max-w-lg w-full">
             <div className="ui-card overflow-hidden">
               {/* Institutional Brand Header */}
               <div className="px-6 pt-6 pb-5 border-b border-slate-200 bg-slate-50/70 text-center lg:text-left">
@@ -319,7 +327,11 @@ export function Register() {
 
               <p className="text-center text-xs text-slate-600 pt-1">
                 Already have an account?{' '}
-                <Link to="/login" className="text-primary-700 hover:text-primary-800 font-semibold hover:underline">
+                <Link
+                  to="/login"
+                  onClick={goToLogin}
+                  className="text-primary-700 hover:text-primary-800 font-semibold hover:underline"
+                >
                   Sign in here
                 </Link>
               </p>

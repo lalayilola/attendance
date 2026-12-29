@@ -10,8 +10,16 @@ export function Login() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const { signIn } = useAuth()
   const navigate = useNavigate()
+
+  const goToRegister = (e) => {
+    e.preventDefault()
+    if (leaving) return
+    setLeaving(true)
+    setTimeout(() => navigate('/register'), 200)
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -34,10 +42,10 @@ export function Login() {
       {/* Subtle Civic Top Bar */}
       <div className="h-[3px] w-full bg-primary-700 shrink-0" />
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2">
+      <div className={`flex-1 grid grid-cols-1 lg:grid-cols-2 ${leaving ? 'animate-auth-exit' : 'animate-auth-enter'}`}>
         {/* Left Side: Login Section (centered on mobile, left column on laptop) */}
         <div className="flex items-center justify-center p-4 sm:p-6 lg:p-12">
-          <div className="max-w-md w-full animate-fade-in">
+          <div className="max-w-md w-full">
             <div className="ui-card overflow-hidden">
               {/* Institutional Brand Header */}
               <div className="px-6 pt-7 pb-5 border-b border-slate-200 bg-slate-50/70 text-center lg:text-left">
@@ -121,7 +129,11 @@ export function Login() {
 
               <p className="text-center text-xs text-slate-600 pt-1">
                 Don&apos;t have an account?{' '}
-                <Link to="/register" className="text-primary-700 hover:text-primary-800 font-semibold hover:underline">
+                <Link
+                  to="/register"
+                  onClick={goToRegister}
+                  className="text-primary-700 hover:text-primary-800 font-semibold hover:underline"
+                >
                   Register here
                 </Link>
               </p>
