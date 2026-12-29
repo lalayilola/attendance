@@ -714,9 +714,10 @@ CREATE INDEX IF NOT EXISTS idx_departments_name ON public.departments(name);
 ALTER TABLE public.departments ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Authenticated users can view departments" ON public.departments;
-CREATE POLICY "Authenticated users can view departments"
+DROP POLICY IF EXISTS "Public can view departments" ON public.departments;
+CREATE POLICY "Public can view departments"
   ON public.departments FOR SELECT
-  TO authenticated
+  TO anon, authenticated
   USING (true);
 
 DROP POLICY IF EXISTS "Admins can manage departments" ON public.departments;
