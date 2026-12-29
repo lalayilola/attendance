@@ -1423,33 +1423,17 @@ export function Admin() {
         </div>
       </div>
 
-      {/* Search, Employment Status Filter & Summary Count Breakdown */}
+      {/* Search & Employment Status Summary Count Breakdown */}
       <div className="bg-white rounded-panel shadow-panel border border-slate-200 p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search employees by name, email, department, position, or employment status..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-control focus:ring-2 focus:ring-primary-500/30 focus:border-primary-600 text-sm"
-            />
-          </div>
-          <div className="sm:w-56">
-            <select
-              value={employmentFilter}
-              onChange={(e) => setEmploymentFilter(e.target.value)}
-              aria-label="Filter by employment status"
-              className="w-full px-3 py-2 border border-slate-300 rounded-control bg-white focus:ring-2 focus:ring-primary-500/30 focus:border-primary-600 text-sm text-slate-800"
-            >
-              <option value="all">All Employment Statuses</option>
-              {EMPLOYMENT_STATUS_OPTIONS.map((st) => (
-                <option key={st} value={st}>{st}</option>
-              ))}
-              <option value="unset">Not Set</option>
-            </select>
-          </div>
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 transform -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search employees by name, email, department, position, or employment status..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-control focus:ring-2 focus:ring-primary-500/30 focus:border-primary-600 text-sm"
+          />
         </div>
 
         {/* Clickable Employment Status Summary Count Breakdown */}

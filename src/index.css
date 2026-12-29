@@ -213,3 +213,13 @@
 .animate-ai-bounce:hover {
   animation-play-state: paused;
 }
+
+/* Keep the AI button bounce active on laptops where Windows disables UI animation effects */
+@media (prefers-reduced-motion: reduce) {
+  .animate-ai-bounce {
+    animation-name: aiBouncePause !important;
+    animation-duration: 2.9s !important;
+    animation-iteration-count: infinite !important;
+    animation-timing-function: ease-in-out !important;
+  }
+}
