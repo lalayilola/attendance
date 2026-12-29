@@ -42,9 +42,14 @@ export function Login() {
       {/* Subtle Civic Top Bar */}
       <div className="h-[3px] w-full bg-primary-700 shrink-0" />
 
-      <div className={`flex-1 grid grid-cols-1 lg:grid-cols-2 ${leaving ? 'animate-auth-exit' : 'animate-auth-enter'}`}>
+      <div className={`relative flex-1 grid grid-cols-1 lg:grid-cols-2 ${leaving ? 'animate-auth-exit' : 'animate-auth-enter'}`}>
+        {/* Exact center divider line shared identically with Register */}
+        <div
+          aria-hidden="true"
+          className="hidden lg:block absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-slate-200 pointer-events-none z-10"
+        />
         {/* Left Side: Login Section (centered on mobile, left column on laptop) */}
-        <div className="flex items-center justify-center p-4 sm:p-6 lg:p-12">
+        <div className="flex items-center justify-center p-4 sm:p-6 lg:p-10">
           <div className="max-w-md w-full">
             <div className="ui-card overflow-hidden">
               {/* Institutional Brand Header */}
@@ -148,7 +153,7 @@ export function Login() {
         </div>
 
         {/* Right Side: Large Slowly Rotating Municipal Seal (laptop/desktop only) */}
-        <div className="hidden lg:flex flex-col items-center justify-center p-12 bg-white border-l border-slate-200">
+        <div className="hidden lg:flex flex-col items-center justify-center p-10 bg-white">
           <div className="w-72 h-72 xl:w-80 xl:h-80 rounded-full overflow-hidden flex items-center justify-center bg-white">
             <img
               src="/Municipality of Malimono Seal.png"
