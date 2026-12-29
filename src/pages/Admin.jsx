@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { generateDTRPDF } from '../utils/generateDTRPDF'
 import { downloadStyledExcel } from '../utils/excelExport'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { fetchDepartments } from '../utils/departments'
+import { fetchDepartments, fetchDepartmentByName } from '../utils/departments'
 import {
   SCHEDULE_PRESETS,
   normalizeSchedule,
@@ -53,11 +53,8 @@ export function Admin() {
     setTimeout(() => setNotice({ type: '', text: '' }), 5000)
   }
 
-  // DTR (CSC Form 48) fields entered by the admin before download
-  const [dtrRegularDays, setDtrRegularDays] = useState('')
-  const [dtrSaturdays, setDtrSaturdays] = useState('')
-  const [dtrInChargeName, setDtrInChargeName] = useState('')
-  const [dtrInChargePosition, setDtrInChargePosition] = useState('')
+  // DTR in-charge details auto-resolved from the employee's department
+  const [deptInChargeCache, setDeptInChargeCache] = useState({})
 
   // Direct administrator account creation (admin page only)
   const [departmentsList, setDepartmentsList] = useState([])
@@ -594,35 +591,45 @@ export function Admin() {
     return true
   })
 
-  const handleDownloadDTR = () => {
+  const handleDownloadDTR = async () => {
     if (!selectedEmployee) return
     if (!startDate || !endDate) {
       flash('Please select start and end dates for the DTR period.', 'error')
-      return
-    }
-    if (!dtrInChargeName.trim() || !dtrInChargePosition.trim()) {
-      flash('Enter the Official-in-Charge name and their position before downloading the DTR.', 'error')
       return
     }
     if (filteredRecords.length === 0) {
       flash('No attendance records found for the selected date range.', 'error')
       return
     }
+
+    // Auto-fill the In Charge block from the employee's department
+    const deptName = String(selectedEmployee.department || '').trim()
+    let inChargeOptions = {}
+    if (deptName) {
+      let dept = deptInChargeCache[deptName] || null
+      if (!dept) {
+        dept = await fetchDepartmentByName(deptName)
+        if (dept && dept.in_charge_name && dept.in_charge_position) {
+          setDeptInChargeCache(prev => ({ ...prev, [deptName]: dept }))
+        }
+      }
+      if (dept && dept.in_charge_name && dept.in_charge_position) {
+        inChargeOptions = {
+          inChargeName: dept.in_charge_name,
+          inChargePosition: dept.in_charge_position
+        }
+      } else {
+        flash(`DTR printed with a blank In Charge — set the In-Charge official for "${deptName}" on the Departments page.`)
+      }
+    } else {
+      flash('DTR printed with a blank In Charge — this employee has no department assigned.')
+    }
+
     setGeneratingPDF(true)
     try {
-      generateDTRPDF(
-        selectedEmployee,
-        filteredRecords,
-        startDate,
-        endDate,
-        {
-          regularDays: dtrRegularDays,
-          saturdays: dtrSaturdays,
-          inChargeName: dtrInChargeName,
-          inChargePosition: dtrInChargePosition
-        }
-      )
-      flash(`DTR (Form 48) PDF generated for ${selectedEmployee.full_name}.`)
+      // Regular days / Saturdays intentionally stay blank (handwritten on the form)
+      generateDTRPDF(selectedEmployee, filteredRecords, startDate, endDate, inChargeOptions)
+      flash(`DTR (Form 48) PDF generated for ${selectedEmployee.full_name}${inChargeOptions.inChargeName ? ` — In Charge: ${inChargeOptions.inChargeName} (${inChargeOptions.inChargePosition})` : ''}.`)
     } catch (error) {
       console.error('Error generating PDF:', error)
       flash('Error generating PDF. Please try again.', 'error')
@@ -922,52 +929,6 @@ export function Admin() {
                 onChange={(e) => setEndDate(e.target.value)}
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               />
-            </div>
-            <div className="w-full grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-end border-t border-gray-100 pt-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Regular Days (official hours)</label>
-                <input
-                  type="text"
-                  value={dtrRegularDays}
-                  onChange={(e) => setDtrRegularDays(e.target.value)}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="e.g. 8:00AM-12:00PM; 1:00-5:00PM"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Saturdays</label>
-                <input
-                  type="text"
-                  value={dtrSaturdays}
-                  onChange={(e) => setDtrSaturdays(e.target.value)}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="Leave blank if none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Official-in-Charge Name <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={dtrInChargeName}
-                  onChange={(e) => setDtrInChargeName(e.target.value)}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="e.g. Clifford Epis"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  In-Charge Position / Designation <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={dtrInChargePosition}
-                  onChange={(e) => setDtrInChargePosition(e.target.value)}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-                  placeholder="e.g. HR Manager"
-                />
-              </div>
             </div>
             <button
               onClick={handleDownloadDTR}

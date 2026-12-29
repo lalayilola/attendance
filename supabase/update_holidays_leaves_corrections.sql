@@ -700,8 +700,14 @@ CREATE TRIGGER trg_pending_pin_notify_update
 CREATE TABLE IF NOT EXISTS public.departments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL UNIQUE,
+  in_charge_name TEXT NOT NULL DEFAULT '',
+  in_charge_position TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Upgrade path for department tables created before in-charge fields existed
+ALTER TABLE public.departments ADD COLUMN IF NOT EXISTS in_charge_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.departments ADD COLUMN IF NOT EXISTS in_charge_position TEXT NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_departments_name ON public.departments(name);
 

@@ -7,12 +7,16 @@ import {
   Shield,
   AlertCircle,
   CheckCircle,
-  Users
+  Users,
+  UserCheck,
+  Edit3,
+  X
 } from 'lucide-react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import {
   fetchDepartments,
   createDepartment,
+  updateDepartment,
   deleteDepartment,
   fetchDepartmentUsageCounts
 } from '../utils/departments'
@@ -23,8 +27,19 @@ export function AdminDepartments() {
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState({ type: '', text: '' })
   const [confirmReq, setConfirmReq] = useState(null)
+
+  // Create form: department name + required in-charge details
   const [nameInput, setNameInput] = useState('')
+  const [inChargeNameInput, setInChargeNameInput] = useState('')
+  const [inChargePositionInput, setInChargePositionInput] = useState('')
   const [saving, setSaving] = useState(false)
+
+  // Edit modal for existing department in-charge details
+  const [editingDept, setEditingDept] = useState(null)
+  const [editName, setEditName] = useState('')
+  const [editInChargeName, setEditInChargeName] = useState('')
+  const [editInChargePosition, setEditInChargePosition] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
 
   const flash = (text, type = 'success') => {
     setNotice({ type, text })
@@ -55,13 +70,21 @@ export function AdminDepartments() {
   const handleAdd = async (e) => {
     e.preventDefault()
     const trimmed = nameInput.trim()
+    const charge = inChargeNameInput.trim()
+    const chargePos = inChargePositionInput.trim()
+
     if (!trimmed) {
       flash('Enter a department / office name.', 'error')
       return
     }
+    if (!charge || !chargePos) {
+      flash('Every department needs its In-Charge name and position before it can be saved.', 'error')
+      return
+    }
+
     setSaving(true)
     try {
-      const { data, error } = await createDepartment(trimmed)
+      const { data, error } = await createDepartment(trimmed, charge, chargePos)
       if (error) {
         if (String(error.message).includes('duplicate key')) {
           flash(`"${trimmed}" already exists.`, 'error')
@@ -73,7 +96,9 @@ export function AdminDepartments() {
           [...prev, data].sort((a, b) => a.name.localeCompare(b.name))
         )
         setNameInput('')
-        flash(`Department "${trimmed}" added — it is now selectable on the registration form.`)
+        setInChargeNameInput('')
+        setInChargePositionInput('')
+        flash(`Department "${trimmed}" added with ${charge} (${chargePos}) as In Charge — it now appears on the registration dropdown and auto-fills DTRs for its staff.`)
       }
     } catch (err) {
       console.error('Add department failed:', err)
@@ -83,12 +108,55 @@ export function AdminDepartments() {
     }
   }
 
+  const openEditModal = (dept) => {
+    setEditingDept(dept)
+    setEditName(dept.name || '')
+    setEditInChargeName(dept.in_charge_name || '')
+    setEditInChargePosition(dept.in_charge_position || '')
+  }
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault()
+    if (!editingDept) return
+    const charge = editInChargeName.trim()
+    const chargePos = editInChargePosition.trim()
+    if (!charge || !chargePos) {
+      flash('In-Charge name and position are required.', 'error')
+      return
+    }
+    setSavingEdit(true)
+    try {
+      const { data, error } = await updateDepartment(editingDept.id, {
+        name: editName,
+        inChargeName: charge,
+        inChargePosition: chargePos
+      })
+      if (error) throw error
+      const updated = data || {
+        ...editingDept,
+        name: editName.trim(),
+        in_charge_name: charge,
+        in_charge_position: chargePos
+      }
+      setDepartments(prev =>
+        [...prev.map(d => (d.id === editingDept.id ? updated : d))].sort((a, b) => a.name.localeCompare(b.name))
+      )
+      setEditingDept(null)
+      flash(`Updated In Charge for "${editName.trim() || editingDept.name}" — future DTRs for this department will use it.`)
+    } catch (err) {
+      console.error('Update department failed:', err)
+      flash('Failed to update department: ' + (err?.message || 'unknown error'), 'error')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   const handleDelete = (dept) => {
     const staffCount = usageCounts[dept.name] || 0
     setConfirmReq({
       title: 'Remove Department',
       message: staffCount > 0
-        ? `Remove "${dept.name}" from the choices? ${staffCount} staff member${staffCount > 1 ? 's are' : ' is'} currently assigned to it — their records keep this name, but it will no longer appear for new registrations.`
+        ? `Remove "${dept.name}" from the choices? ${staffCount} staff member${staffCount > 1 ? 's are' : ' is'} currently assigned to it — their records keep this name, but it will no longer appear for new registrations and DTRs for them will print a blank In Charge until reassigned.`
         : `Remove "${dept.name}" from the registration choices?`,
       confirmLabel: 'Remove Department',
       tone: 'danger',
@@ -122,7 +190,7 @@ export function AdminDepartments() {
               Departments & Offices
             </h1>
             <p className="text-indigo-100 text-xs mt-0.5">
-              Maintain the list employees choose from when registering — the signup Department / Office dropdown reflects everything you add here.
+              Each department requires its In-Charge official — these details auto-fill the DTR signatory block for that department's employees.
             </p>
           </div>
           <button
@@ -155,15 +223,43 @@ export function AdminDepartments() {
         <h2 className="text-base sm:text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
           <Plus className="w-4.5 h-4.5 text-primary-600" /> Add a Department / Office
         </h2>
-        <form onSubmit={handleAdd} className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
-          <div className="flex-1">
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Department / Office Name</label>
+        <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+              Department / Office Name <span className="text-rose-600">*</span>
+            </label>
             <input
               type="text"
               value={nameInput}
               onChange={(e) => setNameInput(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
               placeholder="e.g. Municipal Treasury Office"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+              In-Charge Name <span className="text-rose-600">*</span>
+            </label>
+            <input
+              type="text"
+              value={inChargeNameInput}
+              onChange={(e) => setInChargeNameInput(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+              placeholder="e.g. Clifford Epis"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+              In-Charge Position / Designation <span className="text-rose-600">*</span>
+            </label>
+            <input
+              type="text"
+              value={inChargePositionInput}
+              onChange={(e) => setInChargePositionInput(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+              placeholder="e.g. HR Manager"
               required
             />
           </div>
@@ -176,6 +272,9 @@ export function AdminDepartments() {
             {saving ? 'ADDING...' : 'ADD DEPARTMENT'}
           </button>
         </form>
+        <p className="text-[11px] text-gray-500 mt-3">
+          A department cannot be saved without its In-Charge official — the DTR form for employees of this department will print that name and designation under the signature line automatically.
+        </p>
       </div>
 
       {/* Directory list */}
@@ -197,7 +296,7 @@ export function AdminDepartments() {
           </div>
         ) : departments.length === 0 ? (
           <p className="text-xs text-gray-500">
-            No departments yet. Add the municipal offices above so new registrations can pick them from a dropdown instead of typing free text.
+            No departments yet. Add the municipal offices above (with their In-Charge officials) so new registrations can pick them from a dropdown and DTRs fill themselves.
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -205,16 +304,33 @@ export function AdminDepartments() {
               <thead>
                 <tr className="bg-gray-100 text-gray-700">
                   <th className="py-2 px-3 text-left font-bold">Department / Office</th>
+                  <th className="py-2 px-3 text-left font-bold">In Charge</th>
                   <th className="py-2 px-3 text-center font-bold">Assigned Staff</th>
-                  <th className="py-2 px-3 text-center font-bold">Action</th>
+                  <th className="py-2 px-3 text-center font-bold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {departments.map((dept) => {
                   const count = usageCounts[dept.name] || 0
+                  const hasInCharge = Boolean(dept.in_charge_name && dept.in_charge_position)
                   return (
                     <tr key={dept.id} className="hover:bg-gray-50">
                       <td className="py-2 px-3 font-semibold text-gray-900">{dept.name}</td>
+                      <td className="py-2 px-3">
+                        {hasInCharge ? (
+                          <div className="flex items-center gap-1.5">
+                            <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <div className="min-w-0">
+                              <p className="font-bold text-gray-900 leading-tight">{dept.in_charge_name}</p>
+                              <p className="text-[11px] text-gray-500">{dept.in_charge_position}</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200">
+                            <AlertCircle className="w-3 h-3" /> Set In Charge
+                          </span>
+                        )}
+                      </td>
                       <td className="py-2 px-3 text-center">
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                           count > 0
@@ -225,12 +341,21 @@ export function AdminDepartments() {
                         </span>
                       </td>
                       <td className="py-2 px-3 text-center">
-                        <button
-                          onClick={() => handleDelete(dept)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 text-[11px] font-bold transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Remove
-                        </button>
+                        <div className="inline-flex items-center gap-1.5 justify-center">
+                          <button
+                            onClick={() => openEditModal(dept)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-primary-700 bg-primary-50 border border-primary-200 hover:bg-primary-100 text-[11px] font-bold transition-colors"
+                            title="Edit department name or In-Charge details"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Edit
+                          </button>
+                          <button
+                            onClick={() => handleDelete(dept)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 text-[11px] font-bold transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Remove
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -240,6 +365,78 @@ export function AdminDepartments() {
           </div>
         )}
       </div>
+
+      {/* Edit department / in-charge modal */}
+      {editingDept && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-fade-in">
+          <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-primary-600 text-white">
+              <h3 className="text-base font-bold tracking-tight">Edit Department & In Charge</h3>
+              <button
+                onClick={() => setEditingDept(null)}
+                className="p-1.5 rounded-md hover:bg-white/20 transition-colors"
+                title="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Department / Office Name</label>
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                  In-Charge Name <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={editInChargeName}
+                  onChange={(e) => setEditInChargeName(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  placeholder="e.g. Clifford Epis"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                  In-Charge Position / Designation <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={editInChargePosition}
+                  onChange={(e) => setEditInChargePosition(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm"
+                  placeholder="e.g. HR Manager"
+                  required
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingDept(null)}
+                  className="px-4 py-2 rounded-md border border-gray-300 text-gray-700 text-xs font-bold hover:bg-gray-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-md bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold transition-colors disabled:opacity-50"
+                >
+                  {savingEdit ? 'SAVING...' : 'SAVE CHANGES'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog request={confirmReq} onClose={() => setConfirmReq(null)} />
     </div>
